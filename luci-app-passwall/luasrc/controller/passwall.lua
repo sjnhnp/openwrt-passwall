@@ -21,7 +21,9 @@ function index()
 			luci.sys.call('cp -f /usr/share/passwall/0_default_config /etc/config/passwall')
 		else return end
 	end
-	luci.sys.call("mkdir -p /etc/passwall/rules")
+	if not fs.access("/etc/passwall/rules") then
+		fs.mkdirr("/etc/passwall/rules")
+	end
 	local api = require "luci.passwall.api"
 	local appname = api.appname		-- global definitions not available
 	local fs = api.fs
@@ -741,10 +743,19 @@ function index_status()
 	local e = {}
 	local default_acl_on = api.get_cache_var("ENABLED_DEFAULT_ACL") == "1"
 	local dns_mode_backend = default_acl_on and (api.get_cache_var("GLOBAL_DNS_BACKEND") or "chinadns-ng") or "chinadns-ng"
+	local bin_procs = default_acl_on and api.get_running_cmdlines(api.TMP_PATH .. "/bin/") or {}
+	local function has_bin_proc(req1, req2, exclude)
+		for _, p in ipairs(bin_procs) do
+			if p.cmd:find(req1, 1, true) and (not req2 or p.cmd:find(req2, 1, true)) and (not exclude or not p.cmd:find(exclude, 1, true)) then
+				return true
+			end
+		end
+		return false
+	end
 	if not default_acl_on then
 		e.dns_mode_status = false
 	elseif dns_mode_backend == "chinadns-ng" then
-		e.dns_mode_status = luci.sys.call("/bin/busybox top -bn1 | grep -v 'grep' | grep '%s/bin/' | grep 'default' | grep 'chinadns_ng' >/dev/null" % api.TMP_PATH) == 0
+		e.dns_mode_status = has_bin_proc("default", "chinadns_ng")
 	else
 		local dnsmasq_pid_file = api.TMP_PATH .. "/acl/default/dnsmasq.pid"
 		if fs.access(dnsmasq_pid_file) then
@@ -765,9 +776,9 @@ function index_status()
 			has_tproxy = (mods:find("TPROXY") or mods:find("nft_tproxy")) and "1" or "0"
 			api.set_cache_var("HAS_TPROXY", has_tproxy)
 		end
-		e["tcp_status"] = luci.sys.call("/bin/busybox top -bn1 | grep -v 'grep' | grep '%s/bin/' | grep 'default' | grep 'global' >/dev/null" % api.TMP_PATH) == 0
+		e["tcp_status"] = has_bin_proc("default", "global")
 		if has_tproxy == "1" then
-			e["udp_status"] = luci.sys.call("/bin/busybox top -bn1 | grep -v -E 'grep|naive' | grep '%s/bin/' | grep 'default' | grep 'global' >/dev/null" % api.TMP_PATH) == 0
+			e["udp_status"] = has_bin_proc("default", "global", "naive")
 		end
 	end
 
@@ -853,15 +864,27 @@ end
 function socks_status()
 	local e = {}
 	local index = http.formvalue("index")
-	local id = http.formvalue("id")
+	local id = http.formvalue("id") or ""
 	e.index = index
-	e.socks_status = luci.sys.call(string.format("/bin/busybox top -bn1 | grep -v -E 'grep|acl/|acl_' | grep '%s/bin/' | grep '/%s' > /dev/null", appname, id)) == 0
-	local use_http = uci_get(id, "http_port") or 0
+	e.socks_status = false
 	e.use_http = 0
 	e.http_status = false
-	if tonumber(use_http) > 0 then
+	if not id:match("^[%w_%-]+$") then
+		http_write_json(e)
+		return
+	end
+	local use_http = tonumber(uci_get(id, "http_port")) or 0
+	if use_http > 0 then
 		e.use_http = 1
-		e.http_status = luci.sys.call(string.format("/bin/busybox top -bn1 | grep -v -E 'grep|acl/|acl_' | grep '%s/bin/' | grep '/%s' | grep -E '\\+http|_http' > /dev/null", appname, id)) == 0
+	end
+	local needle = "/" .. id
+	for _, p in ipairs(api.get_running_cmdlines(appname .. "/bin/")) do
+		if not p.cmd:find("acl/", 1, true) and not p.cmd:find("acl_", 1, true) and p.cmd:find(needle, 1, true) then
+			e.socks_status = true
+			if e.use_http == 1 and (p.cmd:find("+http", 1, true) or p.cmd:find("_http", 1, true)) then
+				e.http_status = true
+			end
+		end
 	end
 	http_write_json(e)
 end
@@ -979,7 +1002,7 @@ function update_config()
 					end
 				end
 			end
-			uci_set("@global[0]", "flush_set", "1")
+			api.mark_flush_set()
 			uci_save()
 			http_write_json_ok()
 			return
@@ -1084,7 +1107,7 @@ function set_node()
 		if config == "default_node" then
 			uci_del(type, "default_node_auto")
 		end
-		uci_set("@global[0]", "flush_set", "1")
+		api.mark_flush_set()
 	end
 	if enable_global == "1" then
 		uci_set("@global[0]", "enabled", "1")
@@ -1360,13 +1383,15 @@ function reassign_group()
 	local ids = http.formvalue("ids") or ""
 	local group = http.formvalue("group") or "default"
 	for id in ids:gmatch("([^,]+)") do
-		if group ~="" and group ~= "default" then
-			api.sh_uci_set(c_config, id, "group", group)
-		else
-			api.sh_uci_del(c_config, id, "group")
+		if id:match("^[%w_%-]+$") and uci_get(id) then
+			if group ~= "" and group ~= "default" then
+				uci_set(id, "group", group)
+			else
+				uci_del(id, "group")
+			end
 		end
 	end
-	api.sh_uci_commit(c_config)
+	uci_save(true)
 	http_write_json({ status = "ok" })
 end
 
@@ -1456,7 +1481,7 @@ function rollback_rules()
 	local geo_dir = (uci_get("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):gsub("/+$", "") .. "/"
 	fs.move(bak_dir .. arg_type .. ".dat", geo_dir .. arg_type .. ".dat")
 	fs.rmdir(bak_dir)
-	uci_set("@global[0]", "flush_set", "1")
+	api.mark_flush_set()
 	uci_save(true)
 	http_write_json_ok()
 end
@@ -1482,7 +1507,16 @@ function server_status()
 	local e = {}
 	local id = http.formvalue("id") or ""
 	e.index = http.formvalue("index")
-	e.status = id:match("^[%w_%-]+$") ~= nil and luci.sys.call(string.format("/bin/busybox top -bn1 | grep -v 'grep' | grep '%s/bin/' | grep -Fi %s >/dev/null", appname .. "_server", util.shellquote(id))) == 0
+	e.status = false
+	if id:match("^[%w_%-]+$") then
+		local needle = id:lower()
+		for _, p in ipairs(api.get_running_cmdlines(appname .. "_server/bin/")) do
+			if p.cmd:lower():find(needle, 1, true) then
+				e.status = true
+				break
+			end
+		end
+	end
 	http_write_json(e)
 end
 
@@ -1553,7 +1587,7 @@ function create_backup()
 	local date = os.date("%y%m%d%H%M")
 	local tar_file = "/tmp/passwall-" .. date .. "-backup.tar.gz"
 	local version_file = "/tmp/passwall-version"
-	local version = api.get_version():match("^([^-]+)")
+	local version = (api.get_version() or ""):match("^([^-]+)") or "unknown"
 	api.remove(tar_file)
 	fs.writefile(version_file, version .. "\n")
 	local cmd = "tar -czf " .. tar_file .. " " .. table.concat(backup_files, " ") .. " " .. "-C /tmp passwall-version"
@@ -1611,22 +1645,30 @@ function restore_backup()
 			if version and version ~= "" then
 				api.log(" * 备份文件由 PassWall " .. version .. " 生成。")
 			end
+			local ok_tar, err_tar = api.validate_tar_gz(file_path)
+			if not ok_tar then
+				api.log(" * PassWall 备份文件校验失败：" .. tostring(err_tar or "非法归档"))
+				result = { status = "error", message = err_tar or "Invalid backup archive" }
+				api.remove(file_path)
+				return
+			end
 			local temp_dir = '/tmp/passwall_bak'
-			luci.sys.call("mkdir -p " .. temp_dir)
+			api.remove(temp_dir)
+			fs.mkdirr(temp_dir)
 			if luci.sys.call("tar -xzf " .. quoted_path .. " -C " .. temp_dir) == 0 then
 				for _, backup_file in ipairs(backup_files) do
 					local is_server_config = backup_file == "/etc/config/passwall_server"
 					if type == "all" or (type == "client" and not is_server_config) or (type == "server" and is_server_config) then
 						local temp_file = temp_dir .. backup_file
 						if fs.access(temp_file) then
-							luci.sys.call("cp -f " .. temp_file .. " " .. backup_file)
+							luci.sys.call("cp -f " .. util.shellquote(temp_file) .. " " .. util.shellquote(backup_file))
 						end
 					end
 				end
 				if type == "all" or type == "client" then
 					api.log(" * PassWall 备份还原成功…")
 					api.log(" * 重启 PassWall 服务中…\n")
-					api.sh_uci_set(c_config, "@global[0]", "flush_set", "1", true)
+					api.mark_flush_set()
 					luci.sys.call('/etc/init.d/passwall restart > /dev/null 2>&1 &')
 				end
 				if type == "all" or type == "server" then
@@ -1896,20 +1938,16 @@ function flush_set()
 	local redirect = http.formvalue("redirect") or "0"
 	local reload = http.formvalue("reload") or "0"
 	local ajax = http.formvalue("ajax") or "0"
+	api.mark_flush_set()
 	if ajax == "1" then
-		uci_set('@global[0]', "flush_set", "1")
-		uci_save(true)
 		if reload == "1" and (uci_get("@global[0]", "enabled") == "1" or uci_get("@global[0]", "acl_enable") == "1") then
 			luci.sys.call("(/etc/init.d/passwall restart) </dev/null >/dev/null 2>&1 &")
 		end
 		http_write_json_ok()
 		return
 	end
-	if reload == "1" then
-		uci_set('@global[0]', "flush_set", "1")
-		uci_save(true, true)
-	else
-		api.sh_uci_set(c_config, "@global[0]", "flush_set", "1", true)
+	if reload == "1" and (uci_get("@global[0]", "enabled") == "1" or uci_get("@global[0]", "acl_enable") == "1") then
+		luci.sys.call("(/etc/init.d/passwall restart) </dev/null >/dev/null 2>&1 &")
 	end
 	if redirect == "1" then
 		local ref = http.getenv("HTTP_REFERER") or ""
@@ -1925,7 +1963,7 @@ end
 function fetch_certsha256()
 	local id = http.formvalue("id") or ""
 	local address = (id ~= "") and uci_get(id, "address") or ""
-	local port = (id ~= "") and uci_get(id, "port") or 0
+	local port = tonumber((id ~= "") and uci_get(id, "port") or 0) or 0
 	local sni = (id ~= "") and uci_get(id, "tls_serverName") or ""
 	sni = (sni ~= "") and sni or address
 	local protocol = uci_get(id, "protocol")
@@ -1933,12 +1971,12 @@ function fetch_certsha256()
 	if protocol == "hysteria2" then
 		h3 = true
 		timeout = 60
-		if port == 0 then
+		if port <= 0 then
 			local hop = uci_get(id, "hysteria2_hop") or "0"
-			port = tonumber(hop:match("^%s*(%d+)"))
+			port = tonumber(hop:match("^%s*(%d+)")) or 0
 		end
 	end
-	if address == "" or port == 0 then
+	if address == "" or not port or port <= 0 then
 		http_write_json_error()
 		return
 	end
@@ -2010,7 +2048,7 @@ function copy_simple_shunt_rule()
 		end)
 	end
 
-	uci_set("@global[0]", "flush_set", "1")
+	api.mark_flush_set()
 	uci_save(true, true)
 	http.redirect(api.url("simple_shunt_rules", uid) .. "?" .. from_q)
 end
@@ -2058,7 +2096,7 @@ function init_simple_shunt_presets()
 			end
 		end
 	end
-	uci_set("@global[0]", "flush_set", "1")
+	api.mark_flush_set()
 	uci_save(true, true)
 
 	if from == "acl" and src ~= "" then
@@ -2094,7 +2132,7 @@ function activate_simple_shunt()
 	end
 
 	local should_switch_global = (enable ~= "0") or (cur_gnode == "") or (not uci_get(cur_gnode))
-	uci_set("@global[0]", "flush_set", "1")
+	api.mark_flush_set()
 	if should_switch_global then
 		uci_set("@global[0]", "node", target)
 		local new_dns_mode = (stype == "Xray") and "xray" or "sing-box"
@@ -2184,7 +2222,7 @@ local function select_first_usable_global_node()
 	if first_norm then
 		if uci_get("@global[0]", "node") ~= first_norm[".name"] then
 			uci_set("@global[0]", "node", first_norm[".name"])
-			uci_set("@global[0]", "flush_set", "1")
+			api.mark_flush_set()
 		end
 		ensure_normal_dns_mode()
 		return first_norm
@@ -2330,7 +2368,7 @@ function quick_setup()
 				local cur_sec = cur_id ~= "" and uci_get(cur_id) or nil
 				if not cur_sec or (cur_sec.protocol and cur_sec.protocol:find("^_")) then
 					uci_del("@global[0]", "node")
-					uci_set("@global[0]", "flush_set", "1")
+					api.mark_flush_set()
 				end
 				ensure_normal_dns_mode()
 			end

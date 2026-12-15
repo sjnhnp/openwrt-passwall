@@ -345,7 +345,7 @@ s2.description = desc_html
 local orig_s2_parse = s2.parse
 s2.parse = function(self, readinput)
 	if luci.http.formvalue("cbi.submit") == "1" then
-		m:set("@global[0]", "flush_set", "1")
+		api.mark_flush_set()
 	end
 	return orig_s2_parse(self, readinput)
 end
@@ -384,7 +384,7 @@ s2.create = function(self, section)
 end
 
 s2.remove = function(self, section)
-	m:set("@global[0]", "flush_set", "1")
+	api.mark_flush_set()
 	return TypedSection.remove(self, section)
 end
 

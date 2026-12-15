@@ -16,7 +16,7 @@ function m.on_before_save(self)
 	if luci.http.formvalue("pw_apply_smart_optimal") == "1" then
 		self:set("@global[0]", "failover_enable", "1")
 		self:set("@global[0]", "enabled", "1")
-		self:set("@global[0]", "flush_set", "1")
+		api.mark_flush_set()
 	end
 	if self:get("@global[0]", "failover_enable") == "1" then
 		local gnode = self:get("@global[0]", "node") or ""
@@ -28,7 +28,7 @@ function m.on_before_save(self)
 			end
 			if seed ~= "" then
 				self:set("@global[0]", "node", seed)
-				self:set("@global[0]", "flush_set", "1")
+				api.mark_flush_set()
 			end
 		end
 	end

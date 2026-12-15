@@ -1462,9 +1462,10 @@ add_firewall_rule() {
 	load_acl
 
 	[ -d "${TMP_IFACE_PATH}" ] && {
-		for iface in $(ls ${TMP_IFACE_PATH}); do
-			$ipt_n -A PSW_OUTPUT -o $iface -j RETURN
-			$ipt_m -A PSW_OUTPUT -o $iface -j RETURN
+		for iface in $(ls "${TMP_IFACE_PATH}"); do
+			$ipt_n -I PSW_OUTPUT -o "$iface" -j RETURN
+			$ipt_m -I PSW_OUTPUT -o "$iface" -j RETURN
+			[ "$PROXY_IPV6" = "1" ] && $ip6t_m -I PSW_OUTPUT -o "$iface" -j RETURN
 		done
 	}
 
@@ -1658,13 +1659,17 @@ start() {
 stop() {
 	[ -z "$(command -v echolog)" ] && . "$UTILS_PATH"
 	local flush_sets=0
-	if [ "$(config_n_get @global[0] flush_set_on_reboot 0)" = "1" ] || [ "$(config_n_get @global[0] flush_set 0)" = "1" ]; then
+	local legacy_uci_flush="$(config_n_get @global[0] flush_set 0)"
+	if [ "$(config_n_get @global[0] flush_set_on_reboot 0)" = "1" ] || [ "$legacy_uci_flush" = "1" ] || [ -f "$TMP_PATH2/flush_set.flag" ]; then
 		flush_sets=1
 	fi
 	if del_firewall_rule "$flush_sets" && [ "$flush_sets" = "1" ]; then
 		echolog "清空 IPSet。"
-		uci -q delete ${CONFIG}.@global[0].flush_set
-		uci -q commit ${CONFIG}
+		rm -f "$TMP_PATH2/flush_set.flag"
+		if [ "$legacy_uci_flush" = "1" ]; then
+			uci -q delete ${CONFIG}.@global[0].flush_set
+			uci -q commit ${CONFIG}
+		fi
 		rm -rf $TMP_PATH2/singbox*
 		rm -rf $TMP_PATH2/dnsmasq*
 		rm -rf $TMP_PATH2/geo_output

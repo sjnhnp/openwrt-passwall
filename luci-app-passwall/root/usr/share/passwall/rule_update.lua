@@ -987,8 +987,7 @@ end
 
 local need_service_restart = false
 if reboot == 1 and not is_auto_sync then
-	uci_set("@global[0]", "flush_set", "1")
-	uci_save(true)
+	api.mark_flush_set()
 
 	local rt = inspect_runtime_rule_consumers()
 	local need_dns_or_core_reload = false

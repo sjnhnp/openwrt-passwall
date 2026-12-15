@@ -342,7 +342,7 @@ check_host() {
 	a=$(echo $f | grep "\/")
 	[ -n "$a" ] && return 1
 	# 判断是否包含汉字~
-	local tmp=$(echo -n $f | awk '{print gensub(/[!-~]/,"","g",$0)}')
+	local tmp=$(printf '%s' "$f" | awk '{gsub(/[!-~]/,""); print}')
 	[ -n "$tmp" ] && return 1
 	return 0
 }
@@ -776,7 +776,7 @@ get_wan_ips() {
 	local NET_ADDR
 	local iface addr addrs
 	local INTERFACES=$(ubus call network.interface dump | jsonfilter -e \
-			'@.interface[!(@.interface ~ /lan/) && @.route[0]].interface')
+			'@.interface[!(@.interface ~ /^lan/) && @.interface != "loopback" && @.route[0]].interface')
 	for iface in $INTERFACES; do
 		if [ "$family" = "ip6" ]; then
 			network_get_ipaddrs6 addrs "$iface"

@@ -70,7 +70,7 @@ local function sync_global_dns_for_shunt(map_obj, core_type)
 end
 
 function m.on_before_save(self)
-	self:set("@global[0]", "flush_set", "1")
+	api.mark_flush_set()
 	self:set(current_node_id, "protocol", "_shunt")
 	self:set(current_node_id, "shunt_mode", "simple")
 	self:set(current_node_id, "remarks", "简洁分流")

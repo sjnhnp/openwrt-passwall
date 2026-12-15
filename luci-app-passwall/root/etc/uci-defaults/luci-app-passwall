@@ -25,7 +25,7 @@ if [ -x "/sbin/fw3" ]; then
 	uci -q set firewall.passwall.reload='1'
 else
 	uci -q delete firewall.passwall.reload
-	uci -q delete firewall.passwall.fw4_compatible
+	uci -q set firewall.passwall.fw4_compatible='1'
 fi
 uci commit firewall
 
@@ -185,7 +185,6 @@ if ! uci -q get passwall.simpleshunt >/dev/null; then
 			set passwall.spl_direct.enabled='1'
 			set passwall.spl_direct.remarks='国内直连'
 			add_list passwall.spl_direct.rule_sets='geosite/private'
-			add_list passwall.spl_direct.rule_sets='geosite/geolocation-cn'
 			add_list passwall.spl_direct.rule_sets='geosite/cn'
 			add_list passwall.spl_direct.rule_sets='geoip/private'
 			add_list passwall.spl_direct.rule_sets='geoip/cn'
@@ -195,8 +194,6 @@ if ! uci -q get passwall.simpleshunt >/dev/null; then
 			set passwall.spl_ai.enabled='1'
 			set passwall.spl_ai.remarks='AI 服务'
 			add_list passwall.spl_ai.rule_sets='geosite/category-ai-!cn'
-			add_list passwall.spl_ai.rule_sets='geosite/openai'
-			add_list passwall.spl_ai.rule_sets='geosite/anthropic'
 			add_list passwall.spl_ai.rule_sets='geosite/apple-intelligence'
 			set passwall.spl_ai.node='_default'
 
@@ -222,7 +219,6 @@ if ! uci -q get passwall.simpleshunt >/dev/null; then
 			set passwall.spl_proxy.enabled='1'
 			set passwall.spl_proxy.remarks='海外代理'
 			add_list passwall.spl_proxy.rule_sets='geosite/geolocation-!cn'
-			add_list passwall.spl_proxy.rule_sets='geosite/gfw'
 			add_list passwall.spl_proxy.rule_sets='geoip/google'
 			add_list passwall.spl_proxy.rule_sets='geoip/twitter'
 			set passwall.spl_proxy.node='_default'

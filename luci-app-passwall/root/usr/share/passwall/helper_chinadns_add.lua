@@ -135,15 +135,43 @@ local function expand_geosite_tags(specs, dest_table, lookup_table)
 		if file then
 			local size = file:seek("end") or 0
 			file:seek("set", 0)
+			local CHUNK_SIZE = 65536
+			local buf = ""
+			local buf_start = 0
+			local buf_len = 0
 			local pos = 0
+			local function seek_pos(new_pos)
+				if new_pos < 0 or new_pos > size then return false end
+				pos = new_pos
+				if pos < buf_start or pos >= buf_start + buf_len then
+					buf = ""
+					buf_start = pos
+					buf_len = 0
+				end
+				return true
+			end
+			local function refill()
+				if pos >= size then return false end
+				if not file:seek("set", pos) then return false end
+				buf = file:read(CHUNK_SIZE) or ""
+				buf_start = pos
+				buf_len = #buf
+				return buf_len > 0
+			end
+			local function read_byte()
+				if pos < buf_start or pos >= buf_start + buf_len then
+					if not refill() then return nil end
+				end
+				local byte = buf:byte(pos - buf_start + 1)
+				pos = pos + 1
+				return byte
+			end
 			local function read_varint(limit)
 				local val, factor = 0, 1
 				for i = 1, 10 do
 					if pos >= limit then return nil end
-					local b = file:read(1)
-					if not b then return nil end
-					local byte = b:byte()
-					pos = pos + 1
+					local byte = read_byte()
+					if not byte then return nil end
 					val = val + (byte % 128) * factor
 					if byte < 128 then return val end
 					factor = factor * 128
@@ -152,15 +180,26 @@ local function expand_geosite_tags(specs, dest_table, lookup_table)
 			end
 			local function skip_bytes(n, limit)
 				if n < 0 or pos + n > limit then return false end
-				pos = pos + n
-				return file:seek("set", pos) ~= nil
+				return seek_pos(pos + n)
 			end
 			local function read_str(n, limit)
 				if n < 0 or pos + n > limit then return nil end
 				if n == 0 then return "" end
+				local avail_start = pos - buf_start + 1
+				local avail_end = avail_start + n - 1
+				if buf_len > 0 and avail_start >= 1 and avail_end <= buf_len then
+					pos = pos + n
+					return buf:sub(avail_start, avail_end)
+				end
+				if n <= CHUNK_SIZE then
+					if not refill() or buf_len < n then return nil end
+					pos = pos + n
+					return buf:sub(1, n)
+				end
+				if not file:seek("set", pos) then return nil end
 				local s = file:read(n)
 				if not s or #s ~= n then return nil end
-				pos = pos + n
+				seek_pos(pos + n)
 				return s
 			end
 			local function skip_wire(wire, limit)
@@ -267,8 +306,7 @@ local function expand_geosite_tags(specs, dest_table, lookup_table)
 							end
 						end
 					end
-					pos = entry_end
-					if not file:seek("set", pos) then break end
+					if not seek_pos(entry_end) then break end
 				else
 					if not skip_wire(wire, size) then break end
 				end

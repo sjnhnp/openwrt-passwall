@@ -26,7 +26,7 @@ m:appendTemplate("/cbi/nodes_dynamiclist_com")
 m:appendTemplate("/cbi/nodes_listvalue_com")
 
 function m.on_before_save(self)
-	self:set("@global[0]", "flush_set", "1")
+	api.mark_flush_set()
 	if self:get(arg[1], "group") ~= nil then
 		self:del(arg[1], "group")
 	end

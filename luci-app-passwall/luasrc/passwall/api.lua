@@ -157,29 +157,84 @@ function uci_save(cursor, config, commit, apply)
 	end
 end
 
+function mark_flush_set()
+	fs.mkdirr(CACHE_PATH)
+	fs.writefile(CACHE_PATH .. "/flush_set.flag", "1\n")
+end
+
+function get_running_cmdlines(substr)
+	local list = {}
+	local ok, iter = pcall(fs.dir, "/proc")
+	if not ok or not iter then return list end
+	for entry in iter do
+		if entry:match("^%d+$") then
+			local raw = fs.readfile("/proc/" .. entry .. "/cmdline")
+			if raw and raw ~= "" then
+				local cmd = raw:gsub("%z", " ")
+				if not substr or substr == "" or cmd:find(substr, 1, true) then
+					list[#list + 1] = { pid = tonumber(entry), cmd = cmd }
+				end
+			end
+		end
+	end
+	return list
+end
+
+function validate_tar_gz(tar_path)
+	if not tar_path or tar_path == "" or not fs.access(tar_path) then
+		return false, "Archive not found"
+	end
+	local q = util.shellquote(tar_path)
+	local rc1, names = exec_call("tar -tzf " .. q)
+	if rc1 ~= 0 or not names or names == "" then
+		return false, "Invalid tar archive"
+	end
+	for entry in names:gmatch("[^\r\n]+") do
+		if entry:sub(1, 1) == "/" or entry == ".." or entry:match("^%.%./") or entry:match("/%.%.$") or entry:find("/../", 1, true) then
+			return false, "Unsafe path in archive: " .. entry
+		end
+	end
+	local rc2, verbose = exec_call("tar -tvzf " .. q)
+	if rc2 ~= 0 or not verbose then
+		return false, "Failed to inspect archive entries"
+	end
+	for line in verbose:gmatch("[^\r\n]+") do
+		local ftype = line:sub(1, 1)
+		if ftype ~= "-" and ftype ~= "d" then
+			return false, "Disallowed file type in archive"
+		end
+	end
+	return true
+end
+
 function sh_uci_get(config, section, option)
-	local _, val = exec_call(string.format("uci -q get %s.%s.%s", config, section, option))
+	local target = string.format("%s.%s.%s", tostring(config or ""), tostring(section or ""), tostring(option or ""))
+	local _, val = exec_call("uci -q get " .. util.shellquote(target))
 	return val
 end
 
 function sh_uci_set(config, section, option, val, commit)
-	exec_call(string.format("uci -q set %s.%s.%s=\"%s\"", config, section, option, val))
+	local target = string.format("%s.%s.%s=%s", tostring(config or ""), tostring(section or ""), tostring(option or ""), tostring(val or ""))
+	exec_call("uci -q set " .. util.shellquote(target))
 	if commit then sh_uci_commit(config) end
 end
 
 function sh_uci_del(config, section, option, commit)
-	exec_call(string.format("uci -q delete %s.%s.%s", config, section, option))
+	local target = option and string.format("%s.%s.%s", tostring(config or ""), tostring(section or ""), tostring(option or "")) or string.format("%s.%s", tostring(config or ""), tostring(section or ""))
+	exec_call("uci -q delete " .. util.shellquote(target))
 	if commit then sh_uci_commit(config) end
 end
 
 function sh_uci_add_list(config, section, option, val, commit)
-	exec_call(string.format("uci -q del_list %s.%s.%s=\"%s\"", config, section, option, val))
-	exec_call(string.format("uci -q add_list %s.%s.%s=\"%s\"", config, section, option, val))
+	local target = string.format("%s.%s.%s=%s", tostring(config or ""), tostring(section or ""), tostring(option or ""), tostring(val or ""))
+	local q = util.shellquote(target)
+	exec_call("uci -q del_list " .. q)
+	exec_call("uci -q add_list " .. q)
 	if commit then sh_uci_commit(config) end
 end
 
 function sh_uci_commit(config)
-	exec_call(string.format("uci -q commit %s", config))
+	exec_call("uci -q commit " .. util.shellquote(tostring(config or "")))
 end
 
 function del_cache_var(key)
@@ -1695,13 +1750,30 @@ function to_download_progress(app_name, task_id, total_size)
 	return {code = 0, downloaded = downloaded, total = total_size, percent = percent}
 end
 
+local function is_valid_update_tmp_path(app_name, path, allow_extract)
+	if type(app_name) ~= "string" or not com[app_name] or type(path) ~= "string" or path == "" then
+		return false
+	end
+	if path:find("..", 1, true) or path:find("[\r\n%z]") then
+		return false
+	end
+	local esc_app = app_name:gsub("([^%w])", "%%%1")
+	if path:match("^/tmp/" .. esc_app .. "_download%.[%w_%-]+$") then
+		return true
+	end
+	if allow_extract and path:match("^/tmp/" .. esc_app .. "_extract%.[%w_%-]+$") then
+		return true
+	end
+	return false
+end
+
 function to_extract(app_name, file, subfix)
 	local result = check_path(app_name)
 	if result.code ~= 0 then
 		return result
 	end
 
-	if not file or file == "" or not fs.access(file) then
+	if not is_valid_update_tmp_path(app_name, file, false) or not fs.access(file) then
 		return {code = 1, error = i18n.translate("File path required.")}
 	end
 
@@ -1732,7 +1804,7 @@ function to_extract(app_name, file, subfix)
 		return {code = 1, error = i18n.translatef("%s not enough space.", "/tmp")}
 	end
 
-	local tmp_dir = trim(util.exec("mktemp -d -t ".. app_name .."_extract.XXXXXX"))
+	local tmp_dir = trim(util.exec("mktemp -d -t " .. util.shellquote(app_name .. "_extract.XXXXXX")))
 
 	local output = {}
 
@@ -1743,8 +1815,14 @@ function to_extract(app_name, file, subfix)
 		elseif tools_name == "tar" then
 			local bin = sys.exec("echo -n $(command -v tar)")
 			if com[app_name].zipped_suffix == "tar.gz" then
+				local ok_tar, err_tar = validate_tar_gz(file)
+				if not ok_tar then
+					exec("/bin/rm", {"-f", file})
+					remove(tmp_dir)
+					return {code = 1, error = err_tar or "Invalid archive"}
+				end
 				exec(bin, {"-zxf", file, "-C", tmp_dir}, function(chunk) output[#output + 1] = chunk end)
-				sys.call("/bin/mv -f " .. tmp_dir .. "/*/" .. com[app_name].name:lower() .. " " .. tmp_dir)
+				sys.call("/bin/mv -f " .. util.shellquote(tmp_dir) .. "/*/" .. util.shellquote(com[app_name].name:lower()) .. " " .. util.shellquote(tmp_dir) .. " 2>/dev/null")
 			end
 		end
 	end
@@ -1762,17 +1840,16 @@ function to_move(app_name,file)
 		return result
 	end
 
+	local rm_tmp = "/tmp/" .. app_name .. "_download.*"
+	if not is_valid_update_tmp_path(app_name, file, true) then
+		return {code = 1, error = i18n.translate("Client file is required.")}
+	end
+
 	local app_path = result.app_path
 	local bin_path = file
-	local rm_tmp = "/tmp/" .. app_name .. "_download.*"
 	if fs.stat(file, "type") == "dir" then
 		bin_path = file .. "/" .. com[app_name].name:lower()
 		rm_tmp = "/tmp/" .. app_name .. "_extract.*"
-	end
-
-	if not file or file == "" then
-		remove(rm_tmp)
-		return {code = 1, error = i18n.translate("Client file is required.")}
 	end
 
 	local new_version = get_app_version(app_name, bin_path)

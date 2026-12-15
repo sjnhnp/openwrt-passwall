@@ -298,7 +298,7 @@ function m.on_before_save(self)
 			if fallback_nid ~= "" then
 				nid = fallback_nid
 				self:set(gsec, "node", nid)
-				self:set(gsec, "flush_set", "1")
+				api.mark_flush_set()
 			else
 				self:set(gsec, "enabled", "0")
 			end
@@ -359,7 +359,7 @@ function m.on_before_save(self)
 			pcall(function()
 				require("luci.passwall.util_simple_shunt").sync_presets_for_scenario("returnhome", false)
 			end)
-			self:set(gsec, "flush_set", "1")
+			api.mark_flush_set()
 		end
 	elseif prev_network_mode == "returnhome" then
 		if not is_shunt then
@@ -414,7 +414,7 @@ function m.on_before_save(self)
 		pcall(function()
 			require("luci.passwall.util_simple_shunt").sync_presets_for_scenario("outbound", false)
 		end)
-		self:set(gsec, "flush_set", "1")
+		api.mark_flush_set()
 	else
 		local r_dns = (self:get(gsec, "remote_dns") or ""):match("^([^,:#]+)")
 		if not r_dns or DOMESTIC_DNS_IPS[r_dns] or is_domestic_endpoint(r_dns) then
@@ -637,7 +637,7 @@ o.write = function(self, section, value)
 	local prev_p = self:cfgvalue(section)
 	if value ~= prev_p then
 		self.map.changed = true
-		m:set(section, "flush_set", "1")
+		api.mark_flush_set()
 	end
 	m:set(section, "use_direct_list", "1")
 	m:set(section, "use_proxy_list", "1")
@@ -677,7 +677,7 @@ o.write = function(self, section, value)
 	local prev_p = self:cfgvalue(section)
 	if value ~= prev_p then
 		self.map.changed = true
-		m:set(section, "flush_set", "1")
+		api.mark_flush_set()
 	end
 	m:set(section, "use_direct_list", "1")
 	m:set(section, "use_proxy_list", "1")

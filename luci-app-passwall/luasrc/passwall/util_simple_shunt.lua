@@ -182,14 +182,14 @@ DEFAULT_PRESETS = {
 		id = "spl_direct",
 		remarks = "国内直连",
 		enabled = "1",
-		rule_sets = { "geosite/private", "geosite/geolocation-cn", "geosite/cn", "geoip/private", "geoip/cn" },
+		rule_sets = { "geosite/private", "geosite/cn", "geoip/private", "geoip/cn" },
 		node = "_direct",
 	},
 	{
 		id = "spl_ai",
 		remarks = "AI 服务",
 		enabled = "1",
-		rule_sets = { "geosite/category-ai-!cn", "geosite/openai", "geosite/anthropic", "geosite/apple-intelligence" },
+		rule_sets = { "geosite/category-ai-!cn", "geosite/apple-intelligence" },
 		node = "_default",
 	},
 	{
@@ -210,7 +210,7 @@ DEFAULT_PRESETS = {
 		id = "spl_proxy",
 		remarks = "海外代理",
 		enabled = "1",
-		rule_sets = { "geosite/geolocation-!cn", "geosite/gfw", "geoip/google", "geoip/twitter" },
+		rule_sets = { "geosite/geolocation-!cn", "geoip/google", "geoip/twitter" },
 		node = "_default",
 	},
 }
@@ -1669,27 +1669,29 @@ function build_singbox_simple(ctx)
 		table.insert(rules, dr)
 	end
 
-	-- Reject QUIC or UDP/443 traffic when sniffing did not resolve a domain.
+	-- Reject QUIC or UDP/443 traffic when sniffing did not resolve a domain, following global udp_proxy_drop_ports.
 	-- Placed after user domain/IP/GeoIP shunt rules and before final fallback so un-sniffed QUIC falls back to TCP/TLS.
-	table.insert(rules, {
-		type = "logical",
-		mode = "and",
-		rules = {
-			{
-				type = "logical",
-				mode = "or",
-				rules = {
-					{ network = { "udp" }, port = { 443 } },
-					{ protocol = { "quic" } }
+	if udp_drop_ivs and intersect_port_intervals({ { 443, 443 } }, udp_drop_ivs) then
+		table.insert(rules, {
+			type = "logical",
+			mode = "and",
+			rules = {
+				{
+					type = "logical",
+					mode = "or",
+					rules = {
+						{ network = { "udp" }, port = { 443 } },
+						{ protocol = { "quic" } }
+					}
+				},
+				{
+					domain_regex = { ".+" },
+					invert = true
 				}
 			},
-			{
-				domain_regex = { ".+" },
-				invert = true
-			}
-		},
-		action = "reject"
-	})
+			action = "reject"
+		})
+	end
 
 	local final_outbound_tag = is_returnhome and "direct" or default_outbound_tag
 	local final_fakedns = (not is_returnhome) and default_fakedns or false
@@ -1704,21 +1706,15 @@ function build_singbox_simple(ctx)
 
 	-- Domestic DNS fallback (Outbound mode only): keep local CDN resolution for unmatched Chinese domains when default outbound is a proxy
 	if not is_returnhome and (node.simple_china_dns or "1") == "1" and final_outbound_tag ~= "direct" and final_outbound_tag ~= "block" then
-		local cn_rs = {}
-		if not covered_dns_geosite["geolocation-cn"] then
-			local t1 = register_ruleset("geosite/geolocation-cn")
-			if t1 then cn_rs[#cn_rs + 1] = t1 end
-		end
-		if not covered_dns_geosite["cn"] then
-			local t2 = register_ruleset("geosite/cn")
-			if t2 and t2 ~= cn_rs[1] then cn_rs[#cn_rs + 1] = t2 end
-		end
-		if #cn_rs > 0 then
-			table.insert(dns_domain_rules, {
-				shunt_tag = "spl_dns_cn_fallback",
-				outboundTag = "direct",
-				rule_set = cn_rs,
-			})
+		if not covered_dns_geosite["cn"] and not covered_dns_geosite["geolocation-cn"] then
+			local t_cn = register_ruleset("geosite/cn")
+			if t_cn then
+				table.insert(dns_domain_rules, {
+					shunt_tag = "spl_dns_cn_fallback",
+					outboundTag = "direct",
+					rule_set = { t_cn },
+				})
+			end
 		end
 	end
 

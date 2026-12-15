@@ -178,7 +178,7 @@ local function add_rule_file_option(sec, tab, opt_name, file_name, title, desc, 
 	end
 	local function touch_rule_delta(map_obj)
 		map_obj.changed = true
-		map_obj:set("@global[0]", "flush_set", "1")
+		api.mark_flush_set()
 		map_obj:set(sec.section, "last_mod", tostring(os.time()))
 	end
 	o.cfgvalue = function()
@@ -647,7 +647,7 @@ m.on_before_save = function(self)
 		end
 		self.changed = true
 	end
-	self:set("@global[0]", "flush_set", "1")
+	api.mark_flush_set()
 end
 
 return api.return_map(m)

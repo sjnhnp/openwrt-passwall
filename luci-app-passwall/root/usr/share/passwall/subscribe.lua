@@ -2672,7 +2672,7 @@ local execute = function()
 				uci_set("@global[0]", "enabled", "1")
 				if uci_get("@global[0]", "node") ~= first_node[".name"] then
 					uci_set("@global[0]", "node", first_node[".name"])
-					uci_set("@global[0]", "flush_set", "1")
+					api.mark_flush_set()
 				end
 				local cur_mode = uci_get("@global[0]", "dns_mode")
 				if cur_mode == "sing-box" and not has_singbox then

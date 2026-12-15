@@ -153,7 +153,12 @@ local function start()
 end
 
 local function stop()
-	cmd(string.format("/bin/busybox top -bn1 | grep -v 'grep' | grep '%s/' | awk '{print $1}' | xargs kill -9 >/dev/null 2>&1", CONFIG_PATH))
+	local self_pid = api.nixio.getpid()
+	for _, p in ipairs(api.get_running_cmdlines(CONFIG_PATH .. "/")) do
+		if p.pid and p.pid ~= self_pid then
+			pcall(api.nixio.kill, p.pid, 9)
+		end
+	end
 	remove_firewall_rules()
 	api.remove(CONFIG_PATH, LOG_APP_FILE)
 end

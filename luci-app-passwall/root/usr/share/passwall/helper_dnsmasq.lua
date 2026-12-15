@@ -186,10 +186,14 @@ function add_rule(var)
 		if upstream_dns and upstream_dns ~= "" then
 			tinsert(conf_lines, "server=/use-application-dns.net/")
 			tinsert(conf_lines, "server=/_dns.resolver.arpa/")
+			local srv_count = 0
 			for s in string.gmatch(upstream_dns, '[^' .. "," .. ']+') do
 				tinsert(conf_lines, string.format("server=%s", s))
+				srv_count = srv_count + 1
 			end
-			tinsert(conf_lines, "all-servers")
+			if srv_count > 1 then
+				tinsert(conf_lines, "all-servers")
+			end
 			tinsert(conf_lines, "no-poll")
 			tinsert(conf_lines, "no-resolv")
 			if FLAG == "default" then

@@ -16,10 +16,17 @@ esac
 NTP_LOCK_FILE="${LOCK_PATH}/${CONFIG}_ntp.lock"
 [ -f "${NTP_LOCK_FILE}" ] && exit 0
 
-([ "$(get_cache_var "ENABLED_DEFAULT_ACL")" = "1" ] || [ "$(get_cache_var "ENABLED_ACLS")" = "1" ]) && [ -f ${LOCK_PATH}/${CONFIG}_ready.lock ] && {
-
-	echo $$ > ${NTP_LOCK_FILE}
-
-	/etc/init.d/${CONFIG} restart >/dev/null 2>&1 &
-	logger -p notice -t network -s "${CONFIG}: restart after NTP time step (${offset}s)"
+([ "$(get_cache_var "ENABLED_DEFAULT_ACL")" = "1" ] || [ "$(get_cache_var "ENABLED_ACLS")" = "1" ]) && [ -f "${LOCK_PATH}/${CONFIG}_ready.lock" ] && {
+	(
+		mkdir -p "$LOCK_PATH" 2>/dev/null
+		command exec 9>"${LOCK_PATH}/${CONFIG}_ntp_run.lock" || exit 0
+		flock -xn 9 || exit 0
+		[ -f "${NTP_LOCK_FILE}" ] && exit 0
+		logger -p notice -t network -s "${CONFIG}: restart after NTP time step (${offset}s)"
+		if /etc/init.d/${CONFIG} restart >/dev/null 2>&1 9>&-; then
+			echo $$ > "${NTP_LOCK_FILE}"
+		else
+			logger -p warning -t network -s "${CONFIG}: NTP resync restart failed, allowing retry on next step"
+		fi
+	) </dev/null >/dev/null 2>&1 &
 }

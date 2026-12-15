@@ -33,23 +33,30 @@ check_run_environment() {
 
 	if [ -n "$USE_TABLES" ]; then
 		local dep_list
+		local use_apk=0
 		local file_path="/usr/lib/opkg/info"
 		local file_ext=".control"
-		[ -d "/lib/apk/packages" ] && { file_path="/lib/apk/packages"; file_ext=".list"; }
+		if command -v apk >/dev/null 2>&1; then
+			use_apk=1
+		elif [ -d "/lib/apk/packages" ]; then
+			file_path="/lib/apk/packages"
+			file_ext=".list"
+		fi
 
 		if [ "$USE_TABLES" = "iptables" ]; then
 			dep_list="iptables-mod-tproxy iptables-mod-socket iptables-mod-iprange iptables-mod-conntrack-extra iptables-mod-extra kmod-ipt-nat"
 		else
 			dep_list="kmod-nft-socket kmod-nft-tproxy kmod-nft-nat kmod-nf-reject kmod-nf-reject6"
 			nftflag=1
-			local v_num=$(echo "$dnsmasq_ver" | tr -cd '0-9')
-			if [ "${v_num:-0}" -lt 292 ]; then
+			if [ -n "$dnsmasq_ver" ] && [ "$(check_ver "$dnsmasq_ver" "2.92")" = "1" ]; then
 				echolog "提示：Dnsmasq ($dnsmasq_ver) 低于 2.92，建议升级以增强稳定性。"
 			fi
 		fi
 		local pkg
 		for pkg in $dep_list; do
-			if [ ! -s "${file_path}/${pkg}${file_ext}" ]; then
+			if [ "$use_apk" = "1" ]; then
+				apk info -e "$pkg" >/dev/null 2>&1 || echolog "警告：${USE_TABLES} 透明代理缺失基础依赖 ${pkg}！"
+			elif [ ! -s "${file_path}/${pkg}${file_ext}" ]; then
 				echolog "警告：${USE_TABLES} 透明代理缺失基础依赖 ${pkg}！"
 			fi
 		done
@@ -347,7 +354,20 @@ run_singbox() {
 		$SINGBOX_BIN check -c "$config_file" > $test_log_file 2>&1; status=$?
 	}
 	if [ "${status}" = 0 ]; then
-		ln_run "$SINGBOX_BIN" "sing-box" "${log_file}" run -c "$config_file"
+		local _sb_memlimit=""
+		local _mem_kb=$(awk '/^MemTotal:/{print $2; exit}' /proc/meminfo 2>/dev/null)
+		if [ -n "$_mem_kb" ] && [ "$_mem_kb" -gt 0 ] 2>/dev/null; then
+			if [ "$_mem_kb" -le 262144 ]; then
+				[ "$NO_REC_PROCESS" = "1" ] && _sb_memlimit="48MiB" || _sb_memlimit="64MiB"
+			elif [ "$_mem_kb" -le 524288 ]; then
+				[ "$NO_REC_PROCESS" = "1" ] && _sb_memlimit="64MiB" || _sb_memlimit="112MiB"
+			fi
+		fi
+		if [ -n "$_sb_memlimit" ]; then
+			GOMEMLIMIT="$_sb_memlimit" ln_run "$SINGBOX_BIN" "sing-box" "${log_file}" run -c "$config_file"
+		else
+			ln_run "$SINGBOX_BIN" "sing-box" "${log_file}" run -c "$config_file"
+		fi
 	else
 		echolog "Sing-box 配置文件 $config_file 校验有误，进程启动失败，错误信息："
 		cat ${test_log_file} >> ${LOG_FILE}
@@ -453,7 +473,7 @@ run_xray() {
 	local status=0
 	[ "$test_log_file" = "/dev/null" ] && test_log_file="${TMP_PATH}/${config_file##*/}_test.log"
 	[ -n "$run_in_global" ] && {
-		$XRAY_BIN run -test -c "$config_file" > $test_log_file; status=$?
+		$XRAY_BIN run -test -c "$config_file" > "$test_log_file" 2>&1; status=$?
 	}
 	if [ "${status}" = 0 ]; then
 		ln_run "$XRAY_BIN" "xray" "${log_file}" run -c "$config_file"
@@ -719,8 +739,6 @@ run_socks() {
 		json_add_string "server_proto" "socks"
 		json_add_string "server_address" "127.0.0.1"
 		json_add_string "server_port" "$socks_port"
-		json_add_string "server_username" "$_username"
-		json_add_string "server_password" "$_password"
 		if [ -n "${SINGBOX_BIN}" ]; then
 			http_type="sing-box"
 			local bin="${SINGBOX_BIN}"
@@ -1185,7 +1203,12 @@ start_failover() {
 	fi
 
 	local fo_port=$(get_new_port 1078 tcp,udp)
-	[ -n "$fo_port" ] && set_cache_var "reserved_socks_port_${fo_port}" "1"
+	if [ -z "$fo_port" ]; then
+		del_cache_var "FAILOVER_MAIN_NODE"
+		echolog "智能优选：无法分配本地托管端口，跳过智能优选守护。"
+		return 1
+	fi
+	set_cache_var "reserved_socks_port_${fo_port}" "1"
 	set_cache_var "FAILOVER_ACTIVE" "1"
 	set_cache_var "FAILOVER_PORT" "$fo_port"
 	set_cache_var "FAILOVER_TARGET" "$target_mode"
@@ -1706,13 +1729,11 @@ start_dns() {
 			echolog "  * 注意：当前 ChinaDNS-NG 版本为[ $chinadns_ng_now ]，请更新到[ $chinadns_ng_min ]或以上版本，否则 DNS 有可能无法正常工作！"
 		fi
 
-		[ -z "${china_ng_listen_port}" ] && local china_ng_listen_port=$(expr $NEXT_DNS_LISTEN_PORT + 1)
+		[ -z "${china_ng_listen_port}" ] && local china_ng_listen_port=$(get_new_port $(expr $NEXT_DNS_LISTEN_PORT + 1) tcp,udp)
 		china_ng_listen="127.0.0.1#${china_ng_listen_port}"
 		[ -z "${china_ng_trust_dns}" ] && local china_ng_trust_dns=${TUN_DNS}
 
 		echolog "  - ChinaDNS-NG(${china_ng_listen})：直连DNS：${china_ng_local_dns}，可信DNS：${china_ng_trust_dns}"
-
-		china_ng_listen="${china_ng_listen},::1#${china_ng_listen_port}"
 
 		local _global_rh=0
 		is_returnhome_mode && _global_rh=1
@@ -1813,7 +1834,7 @@ acl_app() {
 				fi
 			fi
 			has_enabled=1
-			eval $(uci -q show "${CONFIG}.${sid}" | cut -d'.' -sf 3-)
+			eval "$(uci -q show "${CONFIG}.${sid}" | cut -d'.' -sf 3-)"
 
 			log=${log:-0}
 			loglevel=${loglevel:-warn}
@@ -1826,7 +1847,7 @@ acl_app() {
 					if [ "${is_iprange}" = "true" ]; then
 						s2="iprange:${s}"
 					elif [ -n "$(echo ${s} | grep '^ipset:')" ]; then
-						s2="ipset:${s}"
+						s2="${s}"
 					else
 						_ip_or_mac=$(lua_api "ip_or_mac(\"${s}\")")
 						if [ "${_ip_or_mac}" = "ip" ]; then
@@ -2050,8 +2071,8 @@ acl_app() {
 									echolog "  * 注意：当前 ChinaDNS-NG 版本为[ $chinadns_ng_now ]，请更新到[ $chinadns_ng_min ]或以上版本，否则 DNS 有可能无法正常工作！"
 								fi
 
-								chinadns_port=$(expr $chinadns_port + 1)
-								_china_ng_listen="127.0.0.1#${chinadns_port},::1#${chinadns_port}"
+								chinadns_port=$(get_new_port $(expr $chinadns_port + 1) tcp,udp)
+								_china_ng_listen="127.0.0.1#${chinadns_port}"
 
 								_chinadns_local_dns="${LOCAL_DNS}"
 								_direct_dns_mode=$(get_direct_dns_mode)
@@ -2405,8 +2426,14 @@ stop() {
 	eval_cache_var
 	[ -n "$USE_TABLES" ] && source $APP_PATH/${USE_TABLES}.sh stop
 	delete_ip2route
-	busybox pgrep -af "${CONFIG}/monitor\.sh" | xargs -r kill -9 >/dev/null 2>&1
-	busybox pgrep -f "sleep.*(6s|9s|58s)" | xargs -r kill -9 >/dev/null 2>&1
+	local _mon_pids=$(busybox pgrep -f "${CONFIG}/monitor\.sh" 2>/dev/null)
+	if [ -n "$_mon_pids" ]; then
+		local _kill_pids=$(awk -v mpids=" $_mon_pids " '
+			/^Pid:/  { pid = $2 }
+			/^PPid:/ { if (index(mpids, " " $2 " ") > 0) print pid }
+		' /proc/[0-9]*/status 2>/dev/null)
+		kill -9 $_kill_pids $_mon_pids >/dev/null 2>&1
+	fi
 	busybox pgrep -af "${CONFIG}/" | awk '! /app\.sh|subscribe\.lua|rule_update\.lua|tasks\.sh|server_app\.lua|ujail/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
 	unset XRAY_LOCATION_ASSET
 	stop_crontab "$1"
@@ -2455,7 +2482,7 @@ stop() {
 	}
 	rm -rf $TMP_PATH
 	echolog "清空并关闭相关程序和缓存完成。"
-	exit 0
+	return 0
 }
 
 get_config() {
