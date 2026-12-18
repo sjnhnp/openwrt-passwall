@@ -81,22 +81,13 @@ local function resolve_effective_dns_mode(map_obj, sec, node_id)
 	return has_singbox and "sing-box" or (has_xray and "xray" or "tcp")
 end
 
-local function normalize_legacy_doh(u)
-	u = api.trim(u or ""):gsub("%s+", "")
-	local low = u:lower()
-	if low:find("^https://208%.67%.222%.222/dns%-query") or low:find("^https://208%.67%.220%.220/dns%-query") then
-		return "https://doh.opendns.com/dns-query,146.112.41.2"
-	elseif low:find("^https://dns%.adguard%.com/dns%-query") then
-		return "https://dns.adguard-dns.com/dns-query,94.140.14.14"
-	elseif low:find("^https://doh%.libredns%.gr/ads") then
-		return "https://doh.libredns.gr/noads,116.202.176.26"
-	end
-	return u
+local function trim_doh(u)
+	return api.trim(u or ""):gsub("%s+", "")
 end
 
 local doh_validate = function(self, value, t)
 	if value ~= "" then
-		value = normalize_legacy_doh(value)
+		value = trim_doh(value)
 		local flag = 0
 		if value:find("[;'\"`$\\&|<>()]") then
 			flag = 1
@@ -338,22 +329,18 @@ function m.on_before_save(self)
 		if r_dot ~= "" and ((v2p == "quic" and is_doq_unsupported(r_dot, true)) or (v2p ~= "quic" and is_dot_unsupported(r_dot, true))) then
 			self:set(gsec, "remote_dns_dot", "dns.alidns.com,223.5.5.5")
 		end
-		local r_doh = normalize_legacy_doh(self:get(gsec, "remote_dns_doh") or "")
+		local r_doh = trim_doh(self:get(gsec, "remote_dns_doh") or "")
 		if is_overseas_doh(r_doh) or (v2p == "http3" and is_doh3_unsupported(r_doh)) then
 			self:set(gsec, "remote_dns_doh", "https://223.5.5.5/dns-query")
-		elseif r_doh ~= (self:get(gsec, "remote_dns_doh") or "") then
-			self:set(gsec, "remote_dns_doh", r_doh)
 		end
 		local d_dns = (self:get(gsec, "direct_dns") or ""):match("^([^,:#]+)")
 		if d_dns and (DOMESTIC_DNS_IPS[d_dns] or is_domestic_endpoint(d_dns)) then
 			self:set(gsec, "direct_dns", "1.1.1.1")
 		end
 		local ddm = self:get(gsec, "direct_dns_mode") or ""
-		local d_doh = normalize_legacy_doh(self:get(gsec, "direct_dns_doh") or "")
+		local d_doh = trim_doh(self:get(gsec, "direct_dns_doh") or "")
 		if is_domestic_doh(d_doh) or (ddm == "http3" and d_doh ~= "" and is_doh3_unsupported(d_doh)) then
 			self:set(gsec, "direct_dns_doh", "https://1.1.1.1/dns-query")
-		elseif d_doh ~= "" and d_doh ~= (self:get(gsec, "direct_dns_doh") or "") then
-			self:set(gsec, "direct_dns_doh", d_doh)
 		end
 		if prev_network_mode ~= "returnhome" then
 			pcall(function()
@@ -394,22 +381,18 @@ function m.on_before_save(self)
 		if r_dot ~= "" and ((v2p == "quic" and is_doq_unsupported(r_dot, false)) or (v2p ~= "quic" and is_dot_unsupported(r_dot, false))) then
 			self:set(gsec, "remote_dns_dot", (v2p == "quic") and "dns.adguard-dns.com,94.140.14.14" or "1.1.1.1")
 		end
-		local r_doh = normalize_legacy_doh(self:get(gsec, "remote_dns_doh") or "")
+		local r_doh = trim_doh(self:get(gsec, "remote_dns_doh") or "")
 		if r_doh == "" or is_domestic_doh(r_doh) or (v2p == "http3" and is_doh3_unsupported(r_doh)) then
 			self:set(gsec, "remote_dns_doh", "https://1.1.1.1/dns-query")
-		elseif r_doh ~= (self:get(gsec, "remote_dns_doh") or "") then
-			self:set(gsec, "remote_dns_doh", r_doh)
 		end
 		local d_dns = (self:get(gsec, "direct_dns") or ""):match("^([^,:#]+)")
 		if d_dns and (OVERSEAS_REMOTE_DNS[d_dns] or is_overseas_endpoint(d_dns)) then
 			self:set(gsec, "direct_dns", "223.5.5.5")
 		end
 		local ddm = self:get(gsec, "direct_dns_mode") or ""
-		local d_doh = normalize_legacy_doh(self:get(gsec, "direct_dns_doh") or "")
+		local d_doh = trim_doh(self:get(gsec, "direct_dns_doh") or "")
 		if d_doh ~= "" and (is_overseas_doh(d_doh) or (ddm == "http3" and is_doh3_unsupported(d_doh))) then
 			self:set(gsec, "direct_dns_doh", "https://223.5.5.5/dns-query")
-		elseif d_doh ~= "" and d_doh ~= (self:get(gsec, "direct_dns_doh") or "") then
-			self:set(gsec, "direct_dns_doh", d_doh)
 		end
 		pcall(function()
 			require("luci.passwall.util_simple_shunt").sync_presets_for_scenario("outbound", false)
@@ -425,22 +408,18 @@ function m.on_before_save(self)
 		if r_dot ~= "" and ((v2p == "quic" and is_doq_unsupported(r_dot, false)) or (v2p ~= "quic" and is_dot_unsupported(r_dot, false))) then
 			self:set(gsec, "remote_dns_dot", (v2p == "quic") and "dns.adguard-dns.com,94.140.14.14" or "1.1.1.1")
 		end
-		local r_doh = normalize_legacy_doh(self:get(gsec, "remote_dns_doh") or "")
+		local r_doh = trim_doh(self:get(gsec, "remote_dns_doh") or "")
 		if r_doh == "" or is_domestic_doh(r_doh) or (v2p == "http3" and is_doh3_unsupported(r_doh)) then
 			self:set(gsec, "remote_dns_doh", "https://1.1.1.1/dns-query")
-		elseif r_doh ~= (self:get(gsec, "remote_dns_doh") or "") then
-			self:set(gsec, "remote_dns_doh", r_doh)
 		end
 		local d_dns = (self:get(gsec, "direct_dns") or ""):match("^([^,:#]+)")
 		if d_dns and (OVERSEAS_REMOTE_DNS[d_dns] or is_overseas_endpoint(d_dns)) then
 			self:set(gsec, "direct_dns", "223.5.5.5")
 		end
 		local ddm = self:get(gsec, "direct_dns_mode") or ""
-		local d_doh = normalize_legacy_doh(self:get(gsec, "direct_dns_doh") or "")
+		local d_doh = trim_doh(self:get(gsec, "direct_dns_doh") or "")
 		if d_doh ~= "" and (is_overseas_doh(d_doh) or (ddm == "http3" and is_doh3_unsupported(d_doh))) then
 			self:set(gsec, "direct_dns_doh", "https://223.5.5.5/dns-query")
-		elseif d_doh ~= "" and d_doh ~= (self:get(gsec, "direct_dns_doh") or "") then
-			self:set(gsec, "direct_dns_doh", d_doh)
 		end
 	end
 
@@ -518,7 +497,7 @@ o.cfgvalue = function(self, section)
 	return api.is_returnhome_mode() and "returnhome" or "outbound"
 end
 
-o = s:option(ListValue, "node", "<a style='color: red'>" .. translate("Proxy Node") .. "</a>")
+o = s:option(ListValue, "node", "<span class='pw-key-field-title'>" .. translate("Proxy Node") .. "</span>")
 o.template = m:template_path("/cbi/nodes_listvalue")
 o:value("", translate("Close"))
 o.group = {""}
@@ -526,7 +505,7 @@ if m:get("@global[0]", "failover_enable") == "1" then
 	local fo_strat = m:get("@global[0]", "failover_strategy") or "optimal"
 	local fo_badge = (fo_strat == "optimal") and translate("Smart Optimal Enabled (Latency Optimal + Auto Failover)") or translate("Smart Optimal Enabled (Primary-Backup Failover)")
 	o.description = string.format(
-		'<span style="color:#16a34a;font-weight:600;">● %s</span> · <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
+		'<span class="pw-text-ok" style="font-weight:600;">● %s</span> · <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
 		fo_badge, api.url("failover"), translate("View Status / Configure"))
 else
 	o.description = string.format(
@@ -562,7 +541,7 @@ if (has_singbox or has_xray) and #nodes_table > 0 and #normal_list == 0 and #ifa
 	local tips = s:option(DummyValue, "tips", "　")
 	tips.rawhtml = true
 	tips.cfgvalue = function(t, n)
-		return string.format('<a style="color: #d97706; font-weight: 600;" href="#_pw_quickstart_box" onclick="window.pwOpenQuickSetup &amp;&amp; window.pwOpenQuickSetup(); return false;">%s</a>', translate("No proxy nodes yet - click Quick Import above to paste a subscription URL or node link."))
+		return string.format('<a class="pw-text-warn" style="font-weight: 600;" href="#_pw_quickstart_box" onclick="window.pwOpenQuickSetup &amp;&amp; window.pwOpenQuickSetup(); return false;">%s</a>', translate("No proxy nodes yet - click Quick Import above to paste a subscription URL or node link."))
 	end
 	tips:depends({ node = "", ['!reverse'] = true })
 end
@@ -586,9 +565,9 @@ o.rawhtml = true
 o.cfgvalue = function()
 	local spl_href = api.url("simple_shunt")
 	return string.format([[
-		<div style="padding:8px 12px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:12.5px;line-height:1.55;">
-			<b>%s</b>：%s
-			<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a>
+		<div class="alert-message notice pw-inline-alert" style="margin:0;">
+			<div class="pw-alert-body"><b>%s</b>：%s
+			<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a></div>
 		</div>
 	]],
 	translate("Simple Shunt Takeover Active"),
@@ -768,7 +747,7 @@ local fwd_status_parts = {
 }
 if not api.get_transparent_proxy_support() then
 	fwd_status_parts[#fwd_status_parts + 1] = string.format(
-		'<span style="color:#dc2626;font-weight:600;">⚠ %s</span>',
+		'<span class="pw-text-danger" style="font-weight:600;">⚠ %s</span>',
 		translate("Missing TProxy Components"))
 else
 	local lo_on = (m:get("@global[0]", "localhost_proxy") ~= "0")
@@ -850,14 +829,14 @@ local dns_adv_url = api.url("other") .. "?tab=adv"
 local dns_engine_desc
 if is_manual_l4_dns then
 	dns_engine_desc = string.format(
-		'<span style="opacity:0.68;">%s · </span><span style="color:#d97706;font-weight:600;">%s: %s</span><span style="opacity:0.68;"> · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
+		'<span style="opacity:0.68;">%s · </span><span class="pw-text-warn" style="font-weight:600;">%s: %s</span><span style="opacity:0.68;"> · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
 		translate("Remote anti-pollution DNS and domestic Direct DNS"),
 		translate("Filter Mode Locked"),
 		translatef("Requery DNS By %s", saved_dns_mode:upper()),
 		dns_adv_url, translate("Advanced DNS"))
 elseif saved_dns_auto == "0" and (saved_dns_mode == "sing-box" or saved_dns_mode == "xray") then
 	dns_engine_desc = string.format(
-		'<span style="opacity:0.68;">%s · </span><span style="color:#2563eb;font-weight:600;">%s: %s</span><span style="opacity:0.68;"> · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
+		'<span style="opacity:0.68;">%s · </span><span class="pw-text-accent" style="font-weight:600;">%s: %s</span><span style="opacity:0.68;"> · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
 		translate("Remote anti-pollution DNS and domestic Direct DNS"),
 		translate("Filter Mode Locked"),
 		(saved_dns_mode == "sing-box" and "Sing-Box" or "Xray"),
@@ -1163,7 +1142,7 @@ o.forcewrite = true
 		o:depends({ network_mode = "outbound", v2ray_dns_mode = "doh" })
 	end
 	o.cfgvalue = function(self, section)
-		local v = normalize_legacy_doh(m:get(section, "remote_dns_doh") or "")
+		local v = trim_doh(m:get(section, "remote_dns_doh") or "")
 		if v == "" or is_domestic_doh(v) then
 			return self.default
 		end
@@ -1171,7 +1150,7 @@ o.forcewrite = true
 	end
 	o.write = function(self, section, value)
 		if get_active_form_scenario(section) ~= "outbound" or get_active_remote_proto_class(section) ~= "doh" then return end
-		value = normalize_legacy_doh(value)
+		value = trim_doh(value)
 		if m:get(section, "remote_dns_doh") ~= value then self.map.changed = true end
 		m:set(section, "remote_dns_doh", value)
 	end
@@ -1194,7 +1173,7 @@ o.forcewrite = true
 		o:depends({ network_mode = "returnhome", v2ray_dns_mode = "doh" })
 	end
 	o.cfgvalue = function(self, section)
-		local v = normalize_legacy_doh(m:get(section, "remote_dns_doh") or "")
+		local v = trim_doh(m:get(section, "remote_dns_doh") or "")
 		if v == "" or is_overseas_doh(v) then
 			return self.default
 		end
@@ -1202,7 +1181,7 @@ o.forcewrite = true
 	end
 	o.write = function(self, section, value)
 		if get_active_form_scenario(section) ~= "returnhome" or get_active_remote_proto_class(section) ~= "doh" then return end
-		value = normalize_legacy_doh(value)
+		value = trim_doh(value)
 		if m:get(section, "remote_dns_doh") ~= value then self.map.changed = true end
 		m:set(section, "remote_dns_doh", value)
 	end
@@ -1227,7 +1206,7 @@ o.forcewrite = true
 			o:depends({ network_mode = "outbound", v2ray_dns_mode = "http3" })
 		end
 		o.cfgvalue = function(self, section)
-			local v = normalize_legacy_doh(m:get(section, "remote_dns_doh") or "")
+			local v = trim_doh(m:get(section, "remote_dns_doh") or "")
 			if v == "" or is_domestic_doh(v) or is_doh3_unsupported(v) then
 				return self.default
 			end
@@ -1235,7 +1214,7 @@ o.forcewrite = true
 		end
 		o.write = function(self, section, value)
 			if get_active_form_scenario(section) ~= "outbound" or get_active_remote_proto_class(section) ~= "http3" then return end
-			value = normalize_legacy_doh(value)
+			value = trim_doh(value)
 			if m:get(section, "remote_dns_doh") ~= value then self.map.changed = true end
 			m:set(section, "remote_dns_doh", value)
 		end
@@ -1256,7 +1235,7 @@ o.forcewrite = true
 			o:depends({ network_mode = "returnhome", v2ray_dns_mode = "http3" })
 		end
 		o.cfgvalue = function(self, section)
-			local v = normalize_legacy_doh(m:get(section, "remote_dns_doh") or "")
+			local v = trim_doh(m:get(section, "remote_dns_doh") or "")
 			if v == "" or is_overseas_doh(v) or is_doh3_unsupported(v) then
 				return self.default
 			end
@@ -1264,7 +1243,7 @@ o.forcewrite = true
 		end
 		o.write = function(self, section, value)
 			if get_active_form_scenario(section) ~= "returnhome" or get_active_remote_proto_class(section) ~= "http3" then return end
-			value = normalize_legacy_doh(value)
+			value = trim_doh(value)
 			if m:get(section, "remote_dns_doh") ~= value then self.map.changed = true end
 			m:set(section, "remote_dns_doh", value)
 		end
@@ -1366,7 +1345,7 @@ o.forcewrite = true
 	o.validate = doh_validate
 	o:depends({ network_mode = "outbound", direct_dns_mode = "doh" })
 	o.cfgvalue = function(self, section)
-		local v = normalize_legacy_doh(m:get(section, "direct_dns_doh") or "")
+		local v = trim_doh(m:get(section, "direct_dns_doh") or "")
 		if v == "" or is_overseas_doh(v) then
 			return self.default
 		end
@@ -1374,7 +1353,7 @@ o.forcewrite = true
 	end
 	o.write = function(self, section, value)
 		if get_active_form_scenario(section) ~= "outbound" or get_active_direct_proto_class(section) ~= "doh" then return end
-		value = normalize_legacy_doh(value)
+		value = trim_doh(value)
 		if m:get(section, "direct_dns_doh") ~= value then self.map.changed = true end
 		m:set(section, "direct_dns_doh", value)
 	end
@@ -1394,7 +1373,7 @@ o.forcewrite = true
 	o.validate = doh_validate
 	o:depends({ network_mode = "returnhome", direct_dns_mode = "doh" })
 	o.cfgvalue = function(self, section)
-		local v = normalize_legacy_doh(m:get(section, "direct_dns_doh") or "")
+		local v = trim_doh(m:get(section, "direct_dns_doh") or "")
 		if v == "" or is_domestic_doh(v) then
 			return self.default
 		end
@@ -1402,7 +1381,7 @@ o.forcewrite = true
 	end
 	o.write = function(self, section, value)
 		if get_active_form_scenario(section) ~= "returnhome" or get_active_direct_proto_class(section) ~= "doh" then return end
-		value = normalize_legacy_doh(value)
+		value = trim_doh(value)
 		if m:get(section, "direct_dns_doh") ~= value then self.map.changed = true end
 		m:set(section, "direct_dns_doh", value)
 	end
@@ -1421,7 +1400,7 @@ o.forcewrite = true
 	o.validate = doh_validate
 	o:depends({ network_mode = "outbound", direct_dns_mode = "http3" })
 	o.cfgvalue = function(self, section)
-		local v = normalize_legacy_doh(m:get(section, "direct_dns_doh") or "")
+		local v = trim_doh(m:get(section, "direct_dns_doh") or "")
 		if v == "" or is_overseas_doh(v) or is_doh3_unsupported(v) then
 			return self.default
 		end
@@ -1429,7 +1408,7 @@ o.forcewrite = true
 	end
 	o.write = function(self, section, value)
 		if get_active_form_scenario(section) ~= "outbound" or get_active_direct_proto_class(section) ~= "http3" then return end
-		value = normalize_legacy_doh(value)
+		value = trim_doh(value)
 		if m:get(section, "direct_dns_doh") ~= value then self.map.changed = true end
 		m:set(section, "direct_dns_doh", value)
 	end
@@ -1447,7 +1426,7 @@ o.forcewrite = true
 	o.validate = doh_validate
 	o:depends({ network_mode = "returnhome", direct_dns_mode = "http3" })
 	o.cfgvalue = function(self, section)
-		local v = normalize_legacy_doh(m:get(section, "direct_dns_doh") or "")
+		local v = trim_doh(m:get(section, "direct_dns_doh") or "")
 		if v == "" or is_domestic_doh(v) or is_doh3_unsupported(v) then
 			return self.default
 		end
@@ -1455,7 +1434,7 @@ o.forcewrite = true
 	end
 	o.write = function(self, section, value)
 		if get_active_form_scenario(section) ~= "returnhome" or get_active_direct_proto_class(section) ~= "http3" then return end
-		value = normalize_legacy_doh(value)
+		value = trim_doh(value)
 		if m:get(section, "direct_dns_doh") ~= value then self.map.changed = true end
 		m:set(section, "direct_dns_doh", value)
 	end

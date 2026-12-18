@@ -92,13 +92,7 @@ config_n_get() {
 }
 
 is_returnhome_mode() {
-	local nm=$(uci -q get "${CONFIG}.@global[0].network_mode" 2>/dev/null)
-	if [ "$nm" = "returnhome" ]; then
-		return 0
-	elif [ "$nm" = "outbound" ]; then
-		return 1
-	fi
-	[ "$(uci -q get "${CONFIG}.@global[0].chn_list" 2>/dev/null)" = "proxy" ] && [ "$(uci -q get "${CONFIG}.@global[0].tcp_proxy_mode" 2>/dev/null)" = "disable" ]
+	[ "$(uci -q get "${CONFIG}.@global[0].network_mode" 2>/dev/null)" = "returnhome" ]
 }
 
 get_probe_url() {
@@ -799,6 +793,40 @@ get_wan_ips() {
 		done
 	done
 	echo "$NET_ADDR"
+}
+
+get_lan_devices() {
+	local zone zones networks="" zone_devs="" network device
+	type network_flush_cache >/dev/null 2>&1 && network_flush_cache
+	zones=$(uci -q show firewall | awk -F '[.=]' '
+		$3 == "zone" { zones[$2] = 1 }
+		$3 == "name" && $4 == "\047lan\047" && zones[$2] { print $2 }
+	')
+	for zone in $zones; do
+		networks="$networks $(uci -q get "firewall.$zone.network")"
+		zone_devs="$zone_devs $(uci -q get "firewall.$zone.device")"
+	done
+	[ -n "$(echo $networks $zone_devs)" ] || networks=lan
+
+	{
+		for network in $networks; do
+			device=""
+			network_get_device device "$network"
+			[ -z "$device" ] && device=$(uci -q -p /tmp/state get "network.${network}.device" 2>/dev/null)
+			[ -n "$device" ] && printf '%s\n' "$device"
+		done
+		for device in $zone_devs; do
+			[ -n "$device" ] && printf '%s\n' "$device"
+		done
+	} | sort -u
+}
+
+get_lan_cidrs() {
+	local family="$1" device
+	shift
+	for device in "$@"; do
+		ip -o "-$family" addr show dev "$device" 2>/dev/null
+	done | awk 'NF >= 4 && !seen[$4]++ { print $4 }'
 }
 
 get_local_ips() {

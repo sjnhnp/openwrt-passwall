@@ -201,3 +201,19 @@
 
 1. **勿将 `app.sh` `run_socks()` HTTP-to-SOCKS 桥接的 `server_username`/`server_password` 改为 `$_in_user`/`$_in_pass`**：Hysteria2 不经过该桥接分支，NaiveProxy/SSR 本地 SOCKS 监听端本身不支持认证，传入凭据反而会破坏开启认证时的 HTTP 代理（已直接删除残留死变量）。
 2. **勿恢复已废弃的 `gh_proxy_url`**：本分支已在 `uci-defaults` 主动退役该配置项，直连 `.srs` 已优先走 `cdn.jsdelivr.net`，无需回加。
+
+---
+
+## 四、直接上游智能合并记录
+
+### 合并 `kiddin9/openwrt-passwall:main`（`89b31ca3` → `0faeccfb`，`PKG_RELEASE:=414`）
+- **合并策略**：以直接上游 `kiddin9/openwrt-passwall:main` 最新提交 `0faeccfb` 为三路合并目标（纳入 `pw-native.css` / `pw-native.js` 前端重构、`get_lan_devices()` `zone_devs` 增强、`update_lan_sets` 热刷新、`parseURL()`、`delete_select_nodes()` 优化与 `uci-defaults` 精简等全部上游更新），同时完整保留本地所有定制与修复：
+  - **保留 `CUSTOM-01`~`CUSTOM-18` 全部不变量**：
+    - [luci-app-passwall](file:///d:/gemini/openwrt-passwall/luci-app-passwall/root/etc/uci-defaults/luci-app-passwall) 在采纳上游精简版的同时保留非 `fw3` 下的 `firewall.passwall.fw4_compatible='1'` 与 `@global_tailscale[0]` 自动初始化；
+    - [app.sh](file:///d:/gemini/openwrt-passwall/luci-app-passwall/root/usr/share/passwall/app.sh) 在采纳上游移除 `tasks.sh` 过滤的同时保留 `monitor.sh` 精确杀子进程逻辑，避免全局误杀 `sleep`；
+    - [simple_shunt_rules.lua](file:///d:/gemini/openwrt-passwall/luci-app-passwall/luasrc/model/cbi/passwall/client/simple_shunt_rules.lua) 等保留 `api.mark_flush_set()`（`CUSTOM-15`）；
+    - [nftables.sh](file:///d:/gemini/openwrt-passwall/luci-app-passwall/root/usr/share/passwall/nftables.sh) 保留 `PSW_FLOW_BYPASS` `ct state established,related`、批处理 `nft -f -` 与 `collect_explicit_private_proxy_cidrs`；
+    - [util_simple_shunt.lua](file:///d:/gemini/openwrt-passwall/luci-app-passwall/luasrc/passwall/util_simple_shunt.lua) 保留 17 条精简预设（`CUSTOM-17`）与跟随全局 `udp_proxy_drop_ports` 的 QUIC 策略（`CUSTOM-18`）；
+    - [controller/passwall.lua](file:///d:/gemini/openwrt-passwall/luci-app-passwall/luasrc/controller/passwall.lua) 保留纯 Lua `/proc` 扫描、`socks_status`/`reassign_group` 校验与 `validate_tar_gz` 防穿越。
+  - **保留内置 Tailscale 端点与 `DIRECT_GID`（`96c8787a`）**：
+    - 保留 [footer.htm](file:///d:/gemini/openwrt-passwall/luci-app-passwall/luasrc/view/passwall/global/footer.htm) 的 `@global_tailscale[0]` 页签挂载、[other.lua](file:///d:/gemini/openwrt-passwall/luci-app-passwall/luasrc/model/cbi/passwall/client/other.lua) 配置面板、[util_sing-box.lua](file:///d:/gemini/openwrt-passwall/luci-app-passwall/luasrc/passwall/util_sing-box.lua) / [app.sh](file:///d:/gemini/openwrt-passwall/luci-app-passwall/root/usr/share/passwall/app.sh) 与 [po/zh_Hans/passwall.po](file:///d:/gemini/openwrt-passwall/luci-app-passwall/po/zh_Hans/passwall.po) 的 Tailscale 译文（并与上游新增的 `Filter...` 译文并存）。

@@ -226,9 +226,9 @@ if is_simple_takeover_active then
 	o_notice.rawhtml = true
 	o_notice.cfgvalue = function()
 		return string.format([[
-			<div style="padding:9px 13px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:12.5px;line-height:1.6;">
-				<b>%s</b>：%s
-				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a>
+			<div class="alert-message notice pw-inline-alert">
+				<div class="pw-alert-body"><b>%s</b>：%s
+				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a></div>
 			</div>
 		]],
 		translate("Simple Shunt Takeover Active"),
@@ -297,9 +297,9 @@ if is_simple_takeover_active then
 	o_ru_tip.rawhtml = true
 	o_ru_tip.cfgvalue = function()
 		return string.format([[
-			<div style="padding:9px 13px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:12.5px;line-height:1.6;">
-				<b>%s</b>：%s
-				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a>
+			<div class="alert-message notice pw-inline-alert">
+				<div class="pw-alert-body"><b>%s</b>：%s
+				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a></div>
 			</div>
 		]],
 		translate("Simple Shunt Rule Sets"),
@@ -321,12 +321,7 @@ o.default = "7"
 o.forcewrite = true
 o.cfgvalue = function(self, section)
 	local v = self.map:get(section, self.option)
-	if v == nil then return "" end
-	v = tostring(v)
-	if v == "0" or v == "2" or v == "3" or v == "4" or v == "5" or v == "6" then
-		return "1"
-	end
-	return v
+	return (v == "7" or v == "1" or v == "8") and v or ""
 end
 
 o = s:taboption("rule_update", Value, "update_time_mode", translate("Update Time"),
@@ -346,10 +341,7 @@ o:depends("update_week_mode", "7")
 o:depends("update_week_mode", "1")
 o.cfgvalue = function(self, section)
 	local v = api.trim(tostring(self.map:get(section, self.option) or ""))
-	if v == "" or v == "0:00" or v == "00:00" then
-		return "06:30"
-	end
-	return v
+	return (v ~= "") and v or "06:30"
 end
 
 o = s:taboption("rule_update", ListValue, "update_interval_mode", translate("Update Interval"))
@@ -359,9 +351,8 @@ o.default = "12"
 o.forcewrite = true
 o:depends("update_week_mode", "8")
 o.cfgvalue = function(self, section)
-	local n = tonumber(self.map:get(section, self.option))
-	if not n then return "12" end
-	return (n <= 8) and "6" or "12"
+	local v = tostring(self.map:get(section, self.option) or "")
+	return (v == "6" or v == "12") and v or "12"
 end
 
 -- Collapsible Advanced Rule Source URLs Drawer (no CBI :depends() so collapsed values are always preserved on Save & Apply)
@@ -418,11 +409,13 @@ o_drawer.cfgvalue = function()
 			.pw-rs-drawer:hover {
 				border-color: rgba(59, 130, 246, 0.42);
 			}
-			html[data-darkmode="true"] .pw-rs-drawer {
+			html[data-darkmode="true"] .pw-rs-drawer,
+			html[data-pw-dark="1"] .pw-rs-drawer {
 				border-color: rgba(255, 255, 255, 0.14);
 				background: rgba(255, 255, 255, 0.04);
 			}
-			html[data-darkmode="true"] .pw-rs-drawer:hover {
+			html[data-darkmode="true"] .pw-rs-drawer:hover,
+			html[data-pw-dark="1"] .pw-rs-drawer:hover {
 				border-color: rgba(96, 165, 250, 0.48);
 			}
 			.pw-rs-head {
@@ -467,7 +460,8 @@ o_drawer.cfgvalue = function()
 				color: #2563eb;
 				opacity: 1;
 			}
-			html[data-darkmode="true"] .pw-rs-pill-custom {
+			html[data-darkmode="true"] .pw-rs-pill-custom,
+			html[data-pw-dark="1"] .pw-rs-pill-custom {
 				border-color: rgba(96, 165, 250, 0.4);
 				background: rgba(59, 130, 246, 0.18);
 				color: #93c5fd;

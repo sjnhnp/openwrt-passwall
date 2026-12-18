@@ -117,9 +117,9 @@ if is_simple_dns_takeover then
 	o.rawhtml = true
 	o.cfgvalue = function()
 		return string.format([[
-			<div style="padding:9px 13px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:12.5px;line-height:1.6;">
-				<b>%s</b>：%s
-				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a>
+			<div class="alert-message notice pw-inline-alert">
+				<div class="pw-alert-body"><b>%s</b>：%s
+				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a></div>
 			</div>
 		]],
 		translate("Simple Shunt DNS Takeover Active"),
@@ -143,7 +143,7 @@ function o.cfgvalue(self, section)
 					btn.disabled = false;
 					var tip = document.getElementById('pw_flush_set_msg');
 					if (tip && x && x.status === 200) {
-						tip.style.display = 'inline';
+						tip.style.display = 'inline-flex';
 						setTimeout(function() { tip.style.display = 'none'; }, 3500);
 					}
 				});
@@ -271,7 +271,7 @@ o_fwd_div1.is_first = true
 local fwd_acl_tip_html
 if m:get("@global[0]", "acl_enable") == "1" and active_acl_count > 0 then
 	fwd_acl_tip_html = string.format(
-		'<span style="color:#16a34a;font-weight:600;">● %s (%d)</span> · <a style="font-weight:600;text-decoration:underline;" href="%s">%s →</a>',
+		'<span class="pw-text-ok" style="font-weight:600;">● %s (%d)</span> · <a style="font-weight:600;text-decoration:underline;" href="%s">%s →</a>',
 		translate("Access Control Active"), active_acl_count, api.url("other") .. "?tab=acl", translate("Manage Device Policies"))
 else
 	fwd_acl_tip_html = string.format('<a style="font-weight:600;text-decoration:underline;" href="%s">%s →</a>',
@@ -290,7 +290,7 @@ if has_tproxy_glob then
 	o.default = "1"
 	o.rmempty = false
 else
-	local missing_html = string.format([[<div class="cbi-checkbox"><input class="cbi-input-checkbox" type="checkbox" disabled></div><div class="cbi-value-description"><font color="red">%s</font></div>]], translate("Missing components, transparent proxy is unavailable."))
+	local missing_html = string.format([[<span class="cbi-checkbox"><input class="cbi-input-checkbox" type="checkbox" disabled="disabled" /><label></label></span><div class="cbi-value-description"><span class="pw-text-danger">%s</span></div>]], translate("Missing components, transparent proxy is unavailable."))
 	o = s_global:taboption("forwarding", DummyValue, "localhost_proxy", translate("Localhost Proxy"))
 	o.rawhtml = true
 	o.cfgvalue = function() return missing_html end
@@ -329,7 +329,7 @@ o = s_global:taboption("acl", Flag, "acl_enable", translate("Access control") ..
 o.rmempty = false
 o.default = "0"
 if has_active_acl_rules and m:get("@global[0]", "acl_enable") ~= "1" then
-	o.description = o.description .. "<br /><span style='color:#d97706;font-weight:600;'>"
+	o.description = o.description .. "<br /><span class='pw-text-warn' style='font-weight:600;'>"
 		.. translate("Enabled device rules exist below. Turn on the Main switch and Save & Apply to activate them.")
 		.. "</span>"
 end
@@ -348,7 +348,7 @@ o = s_global:taboption("Socks", Flag, "socks_enabled", "Socks " .. translate("Ma
 	translate("Run independent local SOCKS5 / HTTP proxy ports on the router for browser extensions, LAN devices, or upstream chain-proxy detours."))
 o.rmempty = false
 if has_active_socks and m:get("@global[0]", "socks_enabled") ~= "1" then
-	o.description = o.description .. "<br /><span style='color:#d97706;font-weight:600;'>"
+	o.description = o.description .. "<br /><span class='pw-text-warn' style='font-weight:600;'>"
 		.. translate("Enabled Socks instances exist below. Turn on the Socks Main switch and Save & Apply to activate them.")
 		.. "</span>"
 end
@@ -397,7 +397,7 @@ o = s_global:taboption("app_update", DummyValue, "_app_paths_collapse", translat
 o.rawhtml = true
 o.cfgvalue = function()
 	return string.format([[
-		<button type="button" class="pw-collapse-btn" id="pw_btn_app_paths"
+		<button type="button" class="btn cbi-button cbi-button-neutral pw-collapse-btn" id="pw_btn_app_paths"
 			onclick='window.pwToggleCollapsible("pw_btn_app_paths", %s)'
 			data-show-text="%s" data-hide-text="%s">%s ▾</button>
 		<div class="cbi-value-description">%s</div>
@@ -739,12 +739,7 @@ o.default = ""
 o.forcewrite = true
 o.cfgvalue = function(self, section)
 	local v = self.map:get(section, self.option)
-	if v == nil then return "" end
-	v = tostring(v)
-	if v == "0" or v == "2" or v == "3" or v == "4" or v == "5" or v == "6" then
-		return "1"
-	end
-	return v
+	return (v == "7" or v == "1" or v == "8") and v or ""
 end
 
 o = s:option(Value, "restart_time_mode", translate("Restart Time"))
@@ -775,10 +770,8 @@ o.default = "12"
 o.forcewrite = true
 o:depends("restart_week_mode", "8")
 o.cfgvalue = function(self, section)
-	local n = tonumber(self.map:get(section, self.option))
-	if not n then return "12" end
-	if n <= 8 then return "6" end
-	return (n <= 18) and "12" or "24"
+	local v = tostring(self.map:get(section, self.option) or "")
+	return (v == "6" or v == "12" or v == "24") and v or "12"
 end
 
 s_srv = m:section(NamedSection, "@global_other[0]", "global_other", translate("Server-Side"))
@@ -889,10 +882,9 @@ end
 o = s_acl:option(DummyValue, "_policy", translate("Proxy Policy"))
 o.rawhtml = true
 o.cfgvalue = function(t, n)
-	local raw_mode = m:get(n, "mode")
 	local use_global = m:get(n, "use_global_config") == "1"
 	local nid = m:get(n, "node") or ""
-	local mode = raw_mode or ((use_global or nid ~= "") and "1" or "0")
+	local mode = m:get(n, "mode") or "0"
 	local tcp_no = m:get(n, "tcp_no_redir_ports") or ""
 	local udp_no = m:get(n, "udp_no_redir_ports") or ""
 	if mode ~= "1" or (tcp_no == "1:65535" and udp_no == "1:65535") then
@@ -969,84 +961,102 @@ function s2.create(e, t)
 	luci.http.redirect(e.extedit:format(uid))
 end
 function s2.remove(e, t)
-	local new_node = ""
-	local node0 = m:get("@nodes[0]") or nil
-	if node0 then
-		new_node = node0[".name"]
+	local map = e.map
+	local function set_or_del_list(sec_name, opt, list)
+		if list and #list > 0 then
+			map:set(sec_name, opt, list)
+		else
+			map:del(sec_name, opt)
+		end
 	end
-	if (m:get("@global[0]", "node") or "") == t then
-		m:set('@global[0]', "node", new_node)
+
+	local function filter_list(nodes)
+		if not nodes then return nil, false end
+		if type(nodes) ~= "table" then nodes = { nodes } end
+		local remaining = {}
+		for _, node in ipairs(nodes) do
+			if node ~= t then
+				remaining[#remaining + 1] = node
+			end
+		end
+		return remaining, (#remaining < #nodes)
 	end
-	m:foreach("acl_rule", function(s)
-		if s["node"] and s["node"] == t then
-			m:set(s[".name"], "node", "default")
+
+	local function remove_from_list(s, option)
+		local remaining, changed = filter_list(s[option])
+		if changed then
+			set_or_del_list(s[".name"], option, remaining)
+		end
+	end
+
+	if map:get("@global[0]", "node") == t then
+		local first_norm = api.get_first_normal_node()
+		local first_node = first_norm or map:get("@nodes[0]")
+		if first_node and first_node[".name"] then
+			map:set("@global[0]", "node", first_node[".name"])
+		else
+			map:del("@global[0]", "node")
+		end
+	end
+	map:foreach("acl_rule", function(s)
+		if s.node == t then
+			map:set(s[".name"], "node", "default")
 		end
 	end)
-	m:foreach("nodes", function(s)
-		local list_name = s["urltest_node"] and "urltest_node" or (s["balancing_node"] and "balancing_node")
-		if list_name then
-			local nodes = m.uci:get_list(api.c_config, s[".name"], list_name)
-			if nodes then
-				local changed = false
-				local new_nodes = {}
-				for _, node in ipairs(nodes) do
-					if node ~= t then
-						table.insert(new_nodes, node)
-					else
-						changed = true
-					end
-				end
-				if changed then
-					api.uci_set_c(s[".name"], list_name, new_nodes)
-				end
-			end
+	map:foreach("nodes", function(s)
+		local sname = s[".name"]
+		remove_from_list(s, "urltest_node")
+		remove_from_list(s, "balancing_node")
+		if s.fallback_node == t then
+			map:del(sname, "fallback_node")
 		end
-		if s["fallback_node"] == t then
-			m:del(s[".name"], "fallback_node")
+		if s.ruleset_download_detour == t then
+			map:del(sname, "ruleset_download_detour")
 		end
-		if s["ruleset_download_detour"] == t then
-			m:del(s[".name"], "ruleset_download_detour")
+		if s.default_proxy_tag == t then
+			map:del(sname, "default_proxy_tag")
 		end
-		if s["default_fallback_nodes"] then
-			local dfbs = m.uci:get_list(api.c_config, s[".name"], "default_fallback_nodes") or {}
-			local new_dfbs, dfb_changed = {}, false
-			for _, fn in ipairs(dfbs) do
-				if fn ~= t then new_dfbs[#new_dfbs + 1] = fn else dfb_changed = true end
-			end
-			if dfb_changed then api.uci_set_c(s[".name"], "default_fallback_nodes", new_dfbs) end
+		if s.preproxy_node == t then
+			map:del(sname, "preproxy_node")
+			map:del(sname, "chain_proxy")
 		end
-		if s["default_node"] == t then
-			local dfbs = m.uci:get_list(api.c_config, s[".name"], "default_fallback_nodes") or {}
-			if #dfbs > 0 then
-				local promoted = table.remove(dfbs, 1)
-				m:set(s[".name"], "default_node", promoted)
-				api.uci_set_c(s[".name"], "default_fallback_nodes", dfbs)
+		if s.to_node == t then
+			map:del(sname, "to_node")
+			map:del(sname, "chain_proxy")
+		end
+		local new_dfbs, dfb_changed = filter_list(s.default_fallback_nodes)
+		new_dfbs = new_dfbs or {}
+		if s.default_node == t then
+			if #new_dfbs > 0 then
+				local promoted = table.remove(new_dfbs, 1)
+				map:set(sname, "default_node", promoted)
+				dfb_changed = true
 			else
-				m:del(s[".name"], "default_node")
+				map:del(sname, "default_node")
 			end
 		end
+		if dfb_changed then
+			set_or_del_list(sname, "default_fallback_nodes", new_dfbs)
+		end
 	end)
-	m:foreach("simple_shunt_rule", function(r)
+	map:foreach("simple_shunt_rule", function(r)
 		local rname = r[".name"]
-		if r["proxy_tag"] == t then
-			m:del(rname, "proxy_tag")
+		if r.proxy_tag == t then
+			map:del(rname, "proxy_tag")
 		end
-		local fbs = m.uci:get_list(api.c_config, rname, "fallback_nodes") or {}
-		local new_fbs, fb_changed = {}, false
-		for _, fn in ipairs(fbs) do
-			if fn ~= t then new_fbs[#new_fbs + 1] = fn else fb_changed = true end
-		end
-		if r["node"] == t then
+		local new_fbs, fb_changed = filter_list(r.fallback_nodes)
+		new_fbs = new_fbs or {}
+		if r.node == t then
 			if #new_fbs > 0 then
 				local promoted = table.remove(new_fbs, 1)
-				m:set(rname, "node", promoted)
+				map:set(rname, "node", promoted)
 				fb_changed = true
 			else
-				m:set(rname, "node", "_default")
+				map:set(rname, "node", "_default")
 			end
 		end
 		if fb_changed then
-			api.uci_set_c(rname, "fallback_nodes", new_fbs)
+			set_or_del_list(rname, "fallback_nodes", new_fbs)
 		end
 	end)
 	TypedSection.remove(e, t)
