@@ -3655,3 +3655,97 @@ msgstr "对走代理的域名过滤 AAAA（IPv6）解析记录。当上游节点
 msgid "Experimental feature. Ensure your proxy node supports IPv6 outbound, or keep 'Advanced DNS -> Filter Proxy Host IPv6' enabled to prevent AAAA connection timeouts."
 msgstr "实验性功能。请确保代理节点具备原生 IPv6 出口，否则请保持『高级 DNS -> 过滤代理域名 IPv6』开启以避免 AAAA 连接超时。"
 
+msgid "Tailscale Endpoint"
+msgstr "Tailscale 端点"
+
+msgid "Run a built-in Tailscale node directly inside PassWall's global sing-box core (requires sing-box >= 1.15.0 and global node running on sing-box, such as Simple Shunt). Remote phones/PCs can set this router as Exit Node to use PassWall split routing and access home LAN."
+msgstr "在 PassWall 的全局 sing-box 核心内原生运行 Tailscale 节点（需 sing-box >= 1.15.0 且全局主节点使用 sing-box 核心，例如简洁分流）。外部手机/电脑可将本路由器设为 Exit Node，直接享受 PassWall 分流代理并访问家中内网。"
+
+msgid "Current sing-box version (%s) is below 1.15.0. Please upgrade sing-box to 1.15.0+ to activate the built-in Tailscale endpoint."
+msgstr "当前 sing-box 版本（%s）低于 1.15.0，请升级 sing-box 至 1.15.0 及以上以启用内置 Tailscale 端点。"
+
+msgid "Enable Tailscale Endpoint"
+msgstr "启用 Tailscale 端点"
+
+msgid "Auth Key"
+msgstr "授权密钥 (Auth Key)"
+
+msgid "Tailscale reusable/pre-authorized auth key (tskey-auth-...) or OAuth client secret. Required on first login; leave empty after state is saved."
+msgstr "Tailscale 授权密钥（tskey-auth-...）或 OAuth 客户端密钥。首次登录时必填，状态保存后可留空。"
+
+msgid "Hostname"
+msgstr "主机名"
+
+msgid "Machine name displayed in the Tailscale Admin Console."
+msgstr "在 Tailscale 管理后台中显示的设备名称。"
+
+msgid "Advertise Exit Node"
+msgstr "通告为出口节点 (Exit Node)"
+
+msgid "Allow other Tailscale devices to route all their Internet traffic through this router (PassWall split routing). Remember to approve Exit Node in Tailscale Admin Console."
+msgstr "允许其他 Tailscale 设备将全部外网流量经本路由器转发（走 PassWall 分流规则）。启用后请记得在 Tailscale 管理后台审批通过 Exit Node。"
+
+msgid "Advertise Routes"
+msgstr "通告子网路由"
+
+msgid "Home LAN subnets advertised to Tailscale peers (e.g. 192.168.1.0/24). Approve routes in Tailscale Admin Console after enabling."
+msgstr "向 Tailscale 组网内其他设备通告的家中内网网段（例如 192.168.1.0/24）。启用后请到 Tailscale 管理后台审批子网路由。"
+
+msgid "UDP Listen Port"
+msgstr "UDP 监听端口"
+
+msgid "Local UDP port for WireGuard P2P direct connections (default 41641)."
+msgstr "用于 WireGuard P2P 直连打洞的本地 UDP 端口（默认 41641）。"
+
+msgid "Control Plane Outbound"
+msgstr "控制面出站"
+
+msgid "Outbound used by Tailscale control plane. Direct (Recommended) keeps login and P2P/DERP stable and avoids double-encapsulation; Proxy only routes control plane HTTP via the active proxy node."
+msgstr "Tailscale 控制面连接使用的出站。选择『直连（推荐）』可保持登录与 P2P/DERP 稳定且避免套娃；选择『当前代理节点』仅将控制面 HTTP 经由代理转发。"
+
+msgid "Current Proxy Node"
+msgstr "当前代理节点"
+
+msgid "Control Server URL"
+msgstr "控制服务器地址"
+
+msgid "Optional custom Headscale / control server URL. Leave empty for official Tailscale."
+msgstr "可选的自定义 Headscale / 控制服务器地址，使用官方 Tailscale 请留空。"
+
+msgid "Accept Routes"
+msgstr "接受子网路由"
+
+msgid "Accept subnet routes advertised by other Tailscale nodes."
+msgstr "接受其他 Tailscale 节点通告的子网路由。"
+
+msgid "Use Exit Node"
+msgstr "使用远端出口节点"
+
+msgid "Optional Tailscale IP or hostname of a remote Exit Node (only available when Advertise Exit Node is disabled)."
+msgstr "可选：将本路由器作为客户端接入其他 Tailscale 出口节点（填写其 Tailscale IP 或主机名；仅在关闭『通告为出口节点』时可用）。"
+
+msgid "Allow LAN Access with Exit Node"
+msgstr "使用出口节点时允许访问本地局域网"
+
+msgid "Allow direct access to local LAN when using a remote Exit Node."
+msgstr "使用远端出口节点时仍允许直连本地局域网。"
+
+msgid "Ephemeral Node"
+msgstr "临时节点 (Ephemeral)"
+
+msgid "Register as an ephemeral node that is automatically removed from Tailscale after going offline."
+msgstr "注册为临时节点，离线一段时间后自动从 Tailscale 设备列表中移除。"
+
+msgid "State Directory"
+msgstr "状态存储目录"
+
+msgid "Persistent directory storing Tailscale node keys (default /etc/passwall/tailscale, preserved across firmware upgrades)."
+msgstr "保存 Tailscale 节点密钥的持久化目录（默认 /etc/passwall/tailscale，保留配置升级固件时自动保留）。"
+
+msgid "UDP Timeout"
+msgstr "UDP 超时时间"
+
+msgid "UDP NAT session timeout for Tailscale traffic (seconds, default 300)."
+msgstr "Tailscale UDP NAT 会话超时时间（秒，默认 300）。"
+
+

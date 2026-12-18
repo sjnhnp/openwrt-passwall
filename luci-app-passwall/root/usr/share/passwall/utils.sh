@@ -595,6 +595,11 @@ ln_run() {
 		return 1
 	}
 
+	if [ -n "$PW_RUN_GID" ] && [ -f "${APP_PATH}/run_as_gid.lua" ] && command -v lua >/dev/null 2>&1; then
+		set -- "${APP_PATH}/run_as_gid.lua" "$PW_RUN_GID" "$file_func" "$@"
+		file_func="$(command -v lua)"
+	fi
+
 	"$file_func" "$@" >"$output" 2>&1 &
 	local pid=$!
 

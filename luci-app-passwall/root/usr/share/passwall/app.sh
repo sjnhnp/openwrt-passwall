@@ -347,6 +347,15 @@ run_singbox() {
 	lua $UTIL_SINGBOX gen_config "${_json_arg}" > $config_file
 	[ -n "$no_run" ] && return
 
+	local _ts_run_gid=""
+	local _ts_state_dir=""
+	if [ "$run_in_global" = "1" ] && [ "$(config_n_get @global_tailscale[0] enabled 0)" = "1" ]; then
+		_ts_run_gid="${DIRECT_GID:-9911}"
+		_ts_state_dir="$(config_n_get @global_tailscale[0] state_directory '/etc/passwall/tailscale')"
+		[ -z "$_ts_state_dir" ] && _ts_state_dir="/etc/passwall/tailscale"
+		mkdir -p "$_ts_state_dir" "/tmp/passwall-taildrop"
+	fi
+
 	local test_log_file=$log_file
 	local status=0
 	[ "$test_log_file" = "/dev/null" ] && test_log_file="${TMP_PATH}/${config_file##*/}_test.log"
@@ -363,10 +372,15 @@ run_singbox() {
 				[ "$NO_REC_PROCESS" = "1" ] && _sb_memlimit="64MiB" || _sb_memlimit="112MiB"
 			fi
 		fi
+		if [ -n "$_ts_run_gid" ]; then
+			local _ts_host="$(config_n_get @global_tailscale[0] hostname 'immortalwrt')"
+			local _ts_port="$(config_n_get @global_tailscale[0] listen_port '41641')"
+			echolog "  - 启用内置 Tailscale 端点（主机名: ${_ts_host:-immortalwrt}, UDP 端口: ${_ts_port:-41641}, 状态目录: ${_ts_state_dir}）"
+		fi
 		if [ -n "$_sb_memlimit" ]; then
-			GOMEMLIMIT="$_sb_memlimit" ln_run "$SINGBOX_BIN" "sing-box" "${log_file}" run -c "$config_file"
+			GOMEMLIMIT="$_sb_memlimit" PW_RUN_GID="$_ts_run_gid" ln_run "$SINGBOX_BIN" "sing-box" "${log_file}" run -c "$config_file"
 		else
-			ln_run "$SINGBOX_BIN" "sing-box" "${log_file}" run -c "$config_file"
+			PW_RUN_GID="$_ts_run_gid" ln_run "$SINGBOX_BIN" "sing-box" "${log_file}" run -c "$config_file"
 		fi
 	else
 		echolog "Sing-box 配置文件 $config_file 校验有误，进程启动失败，错误信息："
@@ -952,6 +966,9 @@ start_global() {
 	xray)
 		local _flag="global"
 		local _args="run_in_global=1"
+		[ "$(config_n_get @global_tailscale[0] enabled 0)" = "1" ] && {
+			echolog "  - 注意：内置 Tailscale 端点仅在全局主节点使用 sing-box 核心时生效，当前为 Xray 核心，已跳过。"
+		}
 		[ "$on_node_socks" = "1" ] && {
 			node_socks_flag=1
 			_args="${_args} socks_address=${node_socks_bind} socks_port=${GLOBAL_SOCKS_port}"

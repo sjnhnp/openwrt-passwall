@@ -307,6 +307,20 @@ if has_singbox or has_xray then
 	o.template = m:template_path("/cbi/tab_holder")
 end
 
+-- 3b. Sub-Tab: Tailscale Endpoint (tailscale, sing-box >= 1.15.0)
+if has_singbox then
+	if not m:get("@global_tailscale[0]") then
+		m.uci:add(m.config, "global_tailscale")
+		m.uci:set(m.config, "@global_tailscale[0]", "enabled", "0")
+		m.uci:commit(m.config)
+	end
+	local ts_enabled = (m:get("@global_tailscale[0]", "enabled") == "1")
+	local ts_tab_title = "Tailscale" .. (ts_enabled and " (ON)" or "")
+	s_global:tab("tailscale", ts_tab_title)
+	o = s_global:taboption("tailscale", DummyValue, "_tailscale_holder", "")
+	o.template = m:template_path("/cbi/tab_holder")
+end
+
 -- 4. Sub-Tab: Access Control (acl)
 local acl_tab_title = translate("Access control") .. (active_acl_count > 0 and string.format(" (%d)", active_acl_count) or "")
 s_global:tab("acl", acl_tab_title)
@@ -494,6 +508,144 @@ if has_singbox then
 		o.datatype = "hostname"
 		o.placeholder = "www.bing.com"
 	end
+
+	-- B2. Mounted into `tailscale` Tab: Built-in sing-box 1.15 Tailscale Endpoint
+	local sb_ge_1_15 = api.compare_versions(singbox_version, ">=", "1.15.0")
+	local s_ts = m:section(NamedSection, "@global_tailscale[0]", "global_tailscale", translate("Tailscale Endpoint"))
+	s_ts.description = translate("Run a built-in Tailscale node directly inside PassWall's global sing-box core (requires sing-box >= 1.15.0 and global node running on sing-box, such as Simple Shunt). Remote phones/PCs can set this router as Exit Node to use PassWall split routing and access home LAN.")
+
+	if not sb_ge_1_15 then
+		local o_ts_warn = s_ts:option(DummyValue, "_ts_ver_warn", "")
+		o_ts_warn.template = m:template_path("/cbi/fullwidth_html")
+		o_ts_warn.rawhtml = true
+		o_ts_warn.cfgvalue = function()
+			return string.format(
+				'<div style="padding:9px 13px;border-radius:8px;border:1px solid rgba(217,119,6,0.45);background:rgba(217,119,6,0.10);color:#b45309;font-size:12.5px;line-height:1.6;">%s</div>',
+				xml.pcdata(translatef("Current sing-box version (%s) is below 1.15.0. Please upgrade sing-box to 1.15.0+ to activate the built-in Tailscale endpoint.", singbox_version ~= "" and singbox_version or "unknown")))
+		end
+	end
+
+	local function retain_ts_opt(opt, en_opt, extra_skip_fn)
+		local orig_remove = opt.remove
+		opt.remove = function(self, section)
+			if en_opt:formvalue(section) ~= "1" then
+				return
+			end
+			if extra_skip_fn and extra_skip_fn(section) then
+				return
+			end
+			if orig_remove then
+				return orig_remove(self, section)
+			end
+			return self.map:del(section, self.option)
+		end
+	end
+
+	local o_ts_en = s_ts:option(Flag, "enabled", translate("Enable Tailscale Endpoint"))
+	o_ts_en.default = "0"
+	o_ts_en.rmempty = false
+
+	o = s_ts:option(Value, "auth_key", translate("Auth Key"),
+		translate("Tailscale reusable/pre-authorized auth key (tskey-auth-...) or OAuth client secret. Required on first login; leave empty after state is saved."))
+	o.password = true
+	o.placeholder = "tskey-auth-..."
+	o.rmempty = true
+	o:depends("enabled", true)
+	retain_ts_opt(o, o_ts_en)
+
+	o = s_ts:option(Value, "hostname", translate("Hostname"),
+		translate("Machine name displayed in the Tailscale Admin Console."))
+	o.datatype = "hostname"
+	o.default = "immortalwrt"
+	o.placeholder = "immortalwrt"
+	o.rmempty = true
+	o:depends("enabled", true)
+	retain_ts_opt(o, o_ts_en)
+
+	local o_ts_adv_exit = s_ts:option(Flag, "advertise_exit_node", translate("Advertise Exit Node"),
+		translate("Allow other Tailscale devices to route all their Internet traffic through this router (PassWall split routing). Remember to approve Exit Node in Tailscale Admin Console."))
+	o_ts_adv_exit.default = "1"
+	o_ts_adv_exit.rmempty = false
+	o_ts_adv_exit:depends("enabled", true)
+	retain_ts_opt(o_ts_adv_exit, o_ts_en)
+
+	o = s_ts:option(DynamicList, "advertise_routes", translate("Advertise Routes"),
+		translate("Home LAN subnets advertised to Tailscale peers (e.g. 192.168.1.0/24). Approve routes in Tailscale Admin Console after enabling."))
+	o.datatype = "or(cidr4,cidr6)"
+	o.placeholder = "192.168.1.0/24"
+	o.rmempty = true
+	o:depends("enabled", true)
+	retain_ts_opt(o, o_ts_en)
+
+	o = s_ts:option(Value, "listen_port", translate("UDP Listen Port"),
+		translate("Local UDP port for WireGuard P2P direct connections (default 41641)."))
+	o.datatype = "port"
+	o.default = "41641"
+	o.placeholder = "41641"
+	o.rmempty = true
+	o:depends("enabled", true)
+	retain_ts_opt(o, o_ts_en)
+
+	o = s_ts:option(ListValue, "outbound", translate("Control Plane Outbound"),
+		translate("Outbound used by Tailscale control plane. Direct (Recommended) keeps login and P2P/DERP stable and avoids double-encapsulation; Proxy only routes control plane HTTP via the active proxy node."))
+	o:value("direct", translate("Direct Connection") .. " (" .. translate("Recommended") .. ")")
+	o:value("proxy", translate("Current Proxy Node"))
+	o.default = "direct"
+	o.rmempty = true
+	o:depends("enabled", true)
+	retain_ts_opt(o, o_ts_en)
+
+	o = s_ts:option(Value, "control_url", translate("Control Server URL"),
+		translate("Optional custom Headscale / control server URL. Leave empty for official Tailscale."))
+	o.placeholder = "https://controlplane.tailscale.com"
+	o.rmempty = true
+	o:depends("enabled", true)
+	retain_ts_opt(o, o_ts_en)
+
+	o = s_ts:option(Flag, "accept_routes", translate("Accept Routes"),
+		translate("Accept subnet routes advertised by other Tailscale nodes."))
+	o.default = "0"
+	o.rmempty = false
+	o:depends("enabled", true)
+	retain_ts_opt(o, o_ts_en)
+
+	o = s_ts:option(Value, "exit_node", translate("Use Exit Node"),
+		translate("Optional Tailscale IP or hostname of a remote Exit Node (only available when Advertise Exit Node is disabled)."))
+	o.placeholder = "100.x.y.z"
+	o.rmempty = true
+	o:depends({ enabled = true, advertise_exit_node = false })
+	retain_ts_opt(o, o_ts_en, function(section) return o_ts_adv_exit:formvalue(section) == "1" end)
+
+	o = s_ts:option(Flag, "exit_node_allow_lan_access", translate("Allow LAN Access with Exit Node"),
+		translate("Allow direct access to local LAN when using a remote Exit Node."))
+	o.default = "1"
+	o.rmempty = false
+	o:depends({ enabled = true, advertise_exit_node = false })
+	retain_ts_opt(o, o_ts_en, function(section) return o_ts_adv_exit:formvalue(section) == "1" end)
+
+	o = s_ts:option(Flag, "ephemeral", translate("Ephemeral Node"),
+		translate("Register as an ephemeral node that is automatically removed from Tailscale after going offline."))
+	o.default = "0"
+	o.rmempty = false
+	o:depends("enabled", true)
+	retain_ts_opt(o, o_ts_en)
+
+	o = s_ts:option(Value, "state_directory", translate("State Directory"),
+		translate("Persistent directory storing Tailscale node keys (default /etc/passwall/tailscale, preserved across firmware upgrades)."))
+	o.default = "/etc/passwall/tailscale"
+	o.placeholder = "/etc/passwall/tailscale"
+	o.rmempty = true
+	o:depends("enabled", true)
+	retain_ts_opt(o, o_ts_en)
+
+	o = s_ts:option(Value, "udp_timeout", translate("UDP Timeout"),
+		translate("UDP NAT session timeout for Tailscale traffic (seconds, default 300)."))
+	o.datatype = "uinteger"
+	o.default = "300"
+	o.placeholder = "300"
+	o.rmempty = true
+	o:depends("enabled", true)
+	retain_ts_opt(o, o_ts_en)
 end
 
 if has_xray then

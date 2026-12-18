@@ -597,6 +597,20 @@ if [ "$(uci -q get passwall.@global_rules[0].r16_rules_synced)" != "1" ]; then
 	uci -q set passwall.@global_rules[0].r16_rules_synced='1'
 fi
 
+if ! uci -q get passwall.@global_tailscale[0] >/dev/null 2>&1; then
+	uci -q add passwall global_tailscale >/dev/null
+	uci -q set passwall.@global_tailscale[0].enabled='0'
+	uci -q set passwall.@global_tailscale[0].hostname='immortalwrt'
+	uci -q set passwall.@global_tailscale[0].advertise_exit_node='1'
+	uci -q set passwall.@global_tailscale[0].listen_port='41641'
+	uci -q set passwall.@global_tailscale[0].outbound='direct'
+	uci -q set passwall.@global_tailscale[0].accept_routes='0'
+	uci -q set passwall.@global_tailscale[0].exit_node_allow_lan_access='1'
+	uci -q set passwall.@global_tailscale[0].ephemeral='0'
+	uci -q set passwall.@global_tailscale[0].state_directory='/etc/passwall/tailscale'
+	uci -q set passwall.@global_tailscale[0].udp_timeout='300'
+fi
+
 uci -q commit passwall
 
 sed -i "s#add_from#group#g" /etc/config/passwall 2>/dev/null

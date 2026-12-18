@@ -2404,6 +2404,7 @@ function gen_config(var)
 	end
 
 	local http_clients
+	local ts_proxy_tag = nil
 	if outbounds then
 		local force_direct_rs = (COMMON.ruleset_download_tag == "direct") or api.is_returnhome_mode()
 		local proxy_tag = force_direct_rs and "direct" or (COMMON.ruleset_download_tag or COMMON.default_outbound_tag)
@@ -2425,6 +2426,26 @@ function gen_config(var)
 		local has_proxy_outbound = (not force_direct_rs) and (proxy_tag ~= nil and proxy_tag ~= "" and proxy_tag ~= "direct" and proxy_tag ~= "block")
 		if not has_proxy_outbound then
 			proxy_tag = "direct"
+		end
+		-- Resolve effective proxy outbound for optional Tailscale control-plane detour
+		ts_proxy_tag = COMMON.default_outbound_tag
+		if not ts_proxy_tag or ts_proxy_tag == "block" or ts_proxy_tag == "direct" then
+			local first_ts_node
+			for _, v in ipairs(outbounds) do
+				if v.type == "urltest" or (not v["_flag_proxy_tag"] and v["_id"] and v.server and (v.server_port or v.server_ports)) then
+					first_ts_node = first_ts_node or v.tag
+					if v.type == "urltest" then
+						ts_proxy_tag = v.tag
+						break
+					end
+				end
+			end
+			if not ts_proxy_tag or ts_proxy_tag == "block" or ts_proxy_tag == "direct" then
+				ts_proxy_tag = first_ts_node
+			end
+		end
+		if ts_proxy_tag == "direct" or ts_proxy_tag == "block" or ts_proxy_tag == "" then
+			ts_proxy_tag = nil
 		end
 		if route.rule_set then
 			local is_rh_direct = api.is_returnhome_mode()
@@ -2534,6 +2555,102 @@ function gen_config(var)
 				elseif value.type == "masque-client" then
 					endpoints[#endpoints + 1] = value
 					table.remove(config.outbounds, i)
+				end
+			end
+			if run_in_global == "1" and version_ge_1_15_0 then
+				local ts_cfg = api.uci_get_c("@global_tailscale[0]")
+				if ts_cfg and ts_cfg.enabled == "1" then
+					local state_dir = api.trim(ts_cfg.state_directory or "")
+					if state_dir == "" then state_dir = "/etc/passwall/tailscale" end
+					local ts_ep = {
+						type = "tailscale",
+						tag = "tailscale-ep",
+						state_directory = state_dir,
+						taildrop_directory = "/tmp/passwall-taildrop",
+					}
+					local auth_key = api.trim(ts_cfg.auth_key or "")
+					if auth_key ~= "" then ts_ep.auth_key = auth_key end
+					local control_url = api.trim(ts_cfg.control_url or "")
+					if control_url ~= "" then ts_ep.control_url = control_url end
+					if ts_cfg.ephemeral == "1" then ts_ep.ephemeral = true end
+					local hostname = api.trim(ts_cfg.hostname or "")
+					if hostname ~= "" then ts_ep.hostname = hostname end
+					if ts_cfg.accept_routes == "1" then ts_ep.accept_routes = true end
+
+					local adv_routes = {}
+					if type(ts_cfg.advertise_routes) == "table" then
+						for _, r in ipairs(ts_cfg.advertise_routes) do
+							r = api.trim(tostring(r or ""))
+							if r ~= "" then adv_routes[#adv_routes + 1] = r end
+						end
+					elseif type(ts_cfg.advertise_routes) == "string" then
+						for r in ts_cfg.advertise_routes:gmatch("[^%s,]+") do
+							r = api.trim(r)
+							if r ~= "" then adv_routes[#adv_routes + 1] = r end
+						end
+					end
+					if #adv_routes > 0 then ts_ep.advertise_routes = adv_routes end
+
+					if ts_cfg.advertise_exit_node == "1" then
+						ts_ep.advertise_exit_node = true
+					else
+						local exit_node = api.trim(ts_cfg.exit_node or "")
+						if exit_node ~= "" then
+							ts_ep.exit_node = exit_node
+							if ts_cfg.exit_node_allow_lan_access ~= "0" then
+								ts_ep.exit_node_allow_lan_access = true
+							end
+						end
+					end
+
+					local lport = tonumber(ts_cfg.listen_port)
+					if lport and lport >= 1 and lport <= 65535 then
+						ts_ep.listen_port = lport
+					end
+					local uto = tonumber(ts_cfg.udp_timeout)
+					if uto and uto > 0 then
+						ts_ep.udp_timeout = tostring(uto) .. "s"
+					end
+					if ts_cfg.outbound == "proxy" and ts_proxy_tag then
+						ts_ep.detour = ts_proxy_tag
+					else
+						ts_ep.routing_mark = 255
+					end
+
+					endpoints[#endpoints + 1] = ts_ep
+
+					local ts_lan_cidrs = {
+						"10.0.0.0/8",
+						"172.16.0.0/12",
+						"192.168.0.0/16",
+						"169.254.0.0/16",
+						"fe80::/10",
+					}
+					local cidr_seen = {}
+					for _, c in ipairs(ts_lan_cidrs) do cidr_seen[c] = true end
+					for _, r in ipairs(adv_routes) do
+						if not cidr_seen[r] then
+							cidr_seen[r] = true
+							ts_lan_cidrs[#ts_lan_cidrs + 1] = r
+						end
+					end
+					-- Insert in reverse order so final top order is: sniff -> hijack-dns -> LAN direct
+					table.insert(route.rules, 1, {
+						inbound = "tailscale-ep",
+						ip_cidr = ts_lan_cidrs,
+						action = "route",
+						outbound = "direct",
+					})
+					table.insert(route.rules, 1, {
+						inbound = "tailscale-ep",
+						protocol = "dns",
+						action = "hijack-dns",
+					})
+					table.insert(route.rules, 1, {
+						inbound = "tailscale-ep",
+						action = "sniff",
+						timeout = "100ms",
+					})
 				end
 			end
 			if #endpoints > 0 then

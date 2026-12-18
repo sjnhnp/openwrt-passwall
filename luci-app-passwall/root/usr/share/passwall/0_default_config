@@ -50,6 +50,18 @@ config global_xray
 
 config global_singbox
 
+config global_tailscale
+	option enabled '0'
+	option hostname 'immortalwrt'
+	option advertise_exit_node '1'
+	option listen_port '41641'
+	option outbound 'direct'
+	option accept_routes '0'
+	option exit_node_allow_lan_access '1'
+	option ephemeral '0'
+	option state_directory '/etc/passwall/tailscale'
+	option udp_timeout '300'
+
 config global_other
 
 config global_rules

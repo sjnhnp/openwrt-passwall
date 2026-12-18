@@ -12,11 +12,13 @@ local sid = "@global[0]"
 .cbi-section[id="cbi-<%=appname%>-@global_delay[0]"]:not(.pw-adv-mounted),
 .cbi-section[id="cbi-<%=appname%>-@global_forwarding[0]"]:not(.pw-adv-mounted),
 .cbi-section[id="cbi-<%=appname%>-@global_singbox[0]"]:not(.pw-adv-mounted),
+.cbi-section[id="cbi-<%=appname%>-@global_tailscale[0]"]:not(.pw-adv-mounted),
 .cbi-section[id="cbi-<%=appname%>-@global_xray[0]"]:not(.pw-adv-mounted),
 .cbi-section[id="cbi-<%=appname%>-@global_other[0]"]:not(.pw-adv-mounted),
 .cbi-section:has(> [id="cbi-<%=appname%>-@global_delay[0]"]):not(.pw-adv-mounted),
 .cbi-section:has(> [id="cbi-<%=appname%>-@global_forwarding[0]"]):not(.pw-adv-mounted),
 .cbi-section:has(> [id="cbi-<%=appname%>-@global_singbox[0]"]):not(.pw-adv-mounted),
+.cbi-section:has(> [id="cbi-<%=appname%>-@global_tailscale[0]"]):not(.pw-adv-mounted),
 .cbi-section:has(> [id="cbi-<%=appname%>-@global_xray[0]"]):not(.pw-adv-mounted),
 .cbi-section:has(> [id="cbi-<%=appname%>-@global_other[0]"]):not(.pw-adv-mounted) {
 	display: none !important;
@@ -207,6 +209,17 @@ html[data-darkmode="true"] code.pw-copy-proxy:hover {
 			ref.inner.classList.add("pw-adv-mounted");
 			ref.outer.classList.add("pw-adv-mounted");
 		});
+
+		// 2b. Tailscale Endpoint -> move full outer .cbi-section card into tailscale tab
+		const tsContainer = findTabContainer("tailscale");
+		const tsRef = resolveSectionOuter("@global_tailscale[0]");
+		if (tsRef) {
+			if (tsContainer && tsRef.outer.parentElement !== tsContainer && !tsRef.outer.contains(tsContainer)) {
+				tsContainer.appendChild(tsRef.outer);
+			}
+			tsRef.inner.classList.add("pw-adv-mounted");
+			tsRef.outer.classList.add("pw-adv-mounted");
+		}
 
 		// 3. Timer/Daemon & Server-Side Entry -> move full outer .cbi-section cards to top of maintain tab
 		const maintainContainer = findTabContainer("maintain");
